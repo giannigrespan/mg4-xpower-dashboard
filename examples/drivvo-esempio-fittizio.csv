@@ -1,0 +1,4 @@
+Contachilometri (km),Data,Carburante,Prezzo / kWh,Costo totale,Volume,Tipo di ricarica,Distributore di benzina,Note
+25000,2025-08-26 08:15:00,Elettrico,0.20,4.00,20,AC,Casa,ESEMPIO fittizio
+25320,2025-08-28 09:30:00,Elettrico,0.45,4.32,9.6,DC,Colonnina Esempio,ESEMPIO fittizio
+25600,2025-08-30 18:00:00,Benzina,1.80,90,50,,Q8,da ignorare
