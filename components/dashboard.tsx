@@ -3,8 +3,10 @@
 import dynamic from "next/dynamic";
 import { formatEuro, formatKm, formatNum } from "@/lib/format";
 import { dashboardTotals, monthlyRows } from "@/lib/stats";
+import { LegacyTable } from "./legacy";
 import { ReminderBanner } from "./reminder";
 import { useStore } from "./store";
+import { WEATHER_CREDIT } from "@/lib/weather";
 
 const DashboardCharts = dynamic(() => import("./charts").then((mod) => mod.DashboardCharts), { ssr: false });
 
@@ -79,9 +81,9 @@ export function Dashboard() {
                   <td className="good">{formatNum(row.freeKwh, 1)}</td>
                   <td>{row.billEur === null ? "—" : `${formatEuro(row.billEur)}${row.provisional ? " provv." : ""}`}</td>
                   <td>{row.source}</td>
-                  <td>{row.sessions}</td>
+                  <td>{row.sessions}{row.legacySessions != null ? ` (${row.legacySessions})` : ""}</td>
                   <td>
-                    <TempField value={row.temp} onSave={(temp) => mutate({ op: "set-month", month: row.month, avgTempC: temp })} />
+                    <TempField value={row.temp} manual={row.tempManual} onSave={(temp) => mutate({ op: "set-month", month: row.month, avgTempC: temp })} />
                   </td>
                 </tr>
               ))}
@@ -89,7 +91,8 @@ export function Dashboard() {
           </table>
         </div>
       </section>
-      <p className="hint">La temperatura media la inserisci tu, per esempio quella del tuo comune. Serve solo al grafico efficienza/temperatura.</p>
+      <LegacyTable months={store.legacyMonths} />
+      <p className="hint">{WEATHER_CREDIT} Una correzione nel campo °C sostituisce la media del mese. Se lo svuoti, torna il valore di Treviso.</p>
     </div>
   );
 }
@@ -117,10 +120,11 @@ function MonthCard({
         <Fact label="kWh gratuiti" value={formatNum(row.freeKwh, 1)} />
         <Fact label="Bolletta" value={row.billEur === null ? "—" : formatEuro(row.billEur)} />
         <Fact label="Sessioni" value={String(row.sessions)} />
+        {row.legacySessions != null ? <Fact label="Sessioni precedenti" value={String(row.legacySessions)} /> : null}
         <Fact label="Wallbox kWh" value={formatNum(row.wallboxKwh, 1)} />
       </dl>
       <div style={{ marginTop: 10 }}>
-        <TempField value={row.temp} onSave={onTemp} />
+        <TempField value={row.temp} manual={row.tempManual} onSave={onTemp} />
       </div>
     </article>
   );
@@ -135,10 +139,10 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TempField({ value, onSave }: { value: number | null; onSave: (temp: number | null) => Promise<unknown> }) {
+function TempField({ value, manual, onSave }: { value: number | null; manual: boolean; onSave: (temp: number | null) => Promise<unknown> }) {
   return (
     <label className="field">
-      <span className="label">T media °C</span>
+      <span className="label">{manual ? "Correzione °C" : "T media °C Treviso"}</span>
       <input
         className="input"
         key={value ?? "vuoto"}

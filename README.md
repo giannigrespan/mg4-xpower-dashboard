@@ -11,11 +11,12 @@ La vecchia dashboard HTML è sostituita da questa app. Lo storico git conserva l
 - Aggiunta rapida di una ricarica: data e ora, km odometro, kWh, prezzo €/kWh (predefinito 0,20, modificabile), costo calcolato, luogo casa o pubblica, note.
 - Modifica, eliminazione e cronologia.
 - Statistiche del periodo e totali: spesa, kWh, km percorsi, km/kWh, €/km. I km di una ricarica sono la differenza dall'odometro precedente.
-- Grafici mensili, compresi kWh/100 km, €/km ed efficienza contro la temperatura media che inserisci tu.
-- Promemoria opzionale (ogni N giorni e/o intorno a un odometro) e notifica del browser se la concedi.
+- Grafici mensili, compresi kWh/100 km, €/km ed efficienza contro la temperatura media giornaliera di Treviso.
+- Promemoria opzionale della prossima ricarica (ogni N giorni e/o intorno a un odometro) e notifica del browser se la concedi.
+- Spese, manutenzioni e promemoria di Drivvo, con totali per categoria e per mese, più l'anagrafica del veicolo.
 - Sessioni wallbox, con il rapporto tra kWh registrati a casa e kWh erogati.
 - Bollette mensili, anche provvisorie.
-- Importazione dello storico Drivvo da XLSX (foglio **Rifornimento**) o CSV. Le righe non elettriche si saltano.
+- Importazione dello storico Drivvo da XLSX (foglio **Rifornimento** o **Rifornimenti**) o CSV. Le righe non elettriche si saltano. Dallo stesso file entrano anche Spese, Manutenzioni, Promemoria e Veicoli.
 - Esportazione XLSX e CSV con le colonne che il progetto [MG-Xpower](https://github.com/giannigrespan/MG-Xpower) riconosce già (`identifyAndParseCsv` in `src/driveSync.ts`).
 
 Un file di prova, tutto fittizio, è in `examples/drivvo-esempio-fittizio.csv`.
@@ -42,6 +43,16 @@ Senza Blob, i dati finiscono in `.data/store.json` (non versionato). Su Vercel q
 | `BLOB_ACCESS` | `private` (predefinito). Metti `public` solo se lo store è stato creato pubblico. |
 
 Su Vercel: **Project Settings → Environment Variables**, per Production e Preview. Poi **Redeploy**.
+
+## Temperature di Treviso
+
+Per ogni giorno da quello della prima ricarica a oggi l'app chiede la **temperatura media giornaliera** a [Open-Meteo Archive](https://open-meteo.com/), che redistribuisce la rianalisi **ERA5** di ECMWF, sul punto 45,667 N, 12,243 E (Treviso). Non serve una chiave. I valori restano nell'archivio (`dailyTemps`): le aperture successive non richiamano la fonte, tranne un aggiornamento degli ultimi due giorni.
+
+ARPAV non è stata usata perché il sito dell'agenzia pubblica i bollettini come pagine HTML e non offre un archivio JSON delle medie giornaliere richiamabile da una funzione su Vercel.
+
+Se un giorno manca nell'archivio ERA5, si completa con Open-Meteo Forecast (ultimi 92 giorni). Nel grafico efficienza/temperatura la media del mese è la media di quei giorni. Il campo °C dello storico mensile resta una correzione: se lo compili, vince sul dato meteo; se lo svuoti, torna Treviso.
+
+Il server deve poter chiamare `archive-api.open-meteo.com` e `api.open-meteo.com`. Sul piano Vercel normale non c'è niente da configurare.
 
 ## Collegare Vercel Blob
 
@@ -71,10 +82,11 @@ Nella pagina Dati, se il browser lo consente, c'è anche il pulsante Installa l'
 ## Importare lo storico Drivvo
 
 1. Da Drivvo web esporta lo storico in Excel (XLSX).
-2. Nell'app, pagina **Dati**, scegli il file.
-3. Si legge il foglio **Rifornimento**. Contano data, contachilometri, volume (kWh), prezzo, costo, distributore e note. «Casa» (o wallbox/silla) diventa ricarica di casa, gli altri luoghi sono pubblici. Prezzo 0 = ricarica gratuita.
-4. Le righe già importate (stesso minuto, odometro e kWh) non si duplicano.
-5. Bollette, temperature e sessioni wallbox non sono in quel foglio: si inseriscono a mano o con i loro CSV.
+2. Nell'app, pagina **Dati**, scegli il file. Non va committato: resta solo nell'archivio.
+3. Il foglio ricariche può chiamarsi **Rifornimento** o **Rifornimenti**. Si leggono data e ora (anche in colonne separate), contachilometri, volume (kWh), prezzo (anche se l'intestazione dice «Prezzo / gal»), costo, distributore, tipo AC/DC, batteria iniziale e finale, durata, conducente, pagamento, motivo e note. «Casa» (o wallbox/silla) diventa ricarica di casa. Prezzo 0 = ricarica gratuita.
+4. Una ricarica già presente (stesso minuto, odometro e kWh) non si duplica. I campi ancora vuoti, per esempio tipo e batteria, si compilano. kWh, prezzo e odometro già salvati non cambiano.
+5. I fogli **Spese**, **Manutenzioni**, **Promemoria** e **Veicoli** dello stesso file si importano insieme. La riga TOTAL delle manutenzioni si ignora.
+6. Le bollette Octopus e le sessioni wallbox non sono in Drivvo. La vecchia dashboard HTML aveva solo i totali mensili (importo bolletta e numero di sessioni), non le singole sessioni: si caricano con `POST /api/v1/importa` nel campo `storicoDashboard`, senza mettere quei numeri nel repository.
 
 ## Esportare per MG-Xpower
 
@@ -94,6 +106,23 @@ curl -X POST https://mg4-xpower-dashboard.vercel.app/api/v1/ricariche \
 ```
 
 Se `prezzo` manca, si usa il prezzo predefinito del veicolo (0,20 all'inizio). `luogo` è `casa` o `pubblica`. La stessa ricarica inviata due volte (stesso minuto, km e kWh) non viene duplicata: la risposta ha `"duplicata": true`.
+
+Caricamento in blocco, senza cancellare ciò che c'è già. Le ricariche già presenti si arricchiscono. Spese, manutenzioni e promemoria uguali (stesso minuto o stessa data, categoria e importo, oppure stessa data, tipo e odometro) non si ripetono. Una bolletta di un mese che esiste già non viene sovrascritta.
+
+```bash
+curl -X POST https://mg4-xpower-dashboard.vercel.app/api/v1/importa \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"spese":[{"data":"2026-10-11T09:00","km":25000,"totale":120,"categoria":"Assicurazione","luogo":"Agenzia","conducente":"","pagamento":"Carta","motivo":"","note":"","veicolo":"MG4 XPOWER"}],"manutenzioni":[{"data":"2026-11-06T11:00","totale":80,"categoria":"Controllo","luogo":"Officina","km":26000}],"promemoria":[{"tipo":"Revisione","data":"2027-06-01","km":35000,"veicolo":"MG4 XPOWER"}],"veicolo":{"nome":"MG4 XPOWER","targa":"","marca":"MG","modello":"MG4 XPOWER","anno":2024,"batteriaKwh":64,"attivo":true,"telaio":"","note":""},"ricariche":[{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"prezzo":0.2,"luogo":"casa","posto":"Casa","tipoRicarica":"AC","batteriaIniziale":20,"batteriaFinale":80,"durataMinuti":180,"conducente":"","pagamento":"","motivo":"","note":"","pieno":false,"consumo":0}],"storicoDashboard":{"mesi":[{"mese":"Mar 2026","km":1000,"kwh":180,"kwh100":18,"costo":20,"euroKm":0.02,"kwhGratuiti":0,"sessioni":4,"fonte":"Esempio","bolletta":40,"temp":10,"provvisoria":false}]}}'
+```
+
+Campi di `spese` e `manutenzioni`: `data` (obbligatoria, anche `AAAA-MM-GGTHH:mm` o `GG/MM/AAAA` più `ora`), `totale` (obbligatorio), `km`, `categoria`, `luogo`, `conducente`, `pagamento`, `motivo`, `note`, `veicolo`.
+
+Campi di `promemoria`: almeno `data` o `km`, più `tipo` e `veicolo`.
+
+Campi aggiunti di `ricariche`, tutti facoltativi e compatibili con il POST singolo: `tipoRicarica` (`AC` o `DC`), `batteriaIniziale`, `batteriaFinale`, `durataMinuti`, `conducente`, `pagamento`, `motivo`, `posto`, `pieno`, `consumo`, `distanza`.
+
+`storicoDashboard.mesi` accetta `mese` come `AAAA-MM` o `Mar 2026`. `bolletta` null non crea una bolletta. Se il mese non ha già una bolletta, l'importo viene aggiunto in Bollette con kWh a zero, perché la pagina vecchia non li riportava.
 
 Elenco delle ultime:
 

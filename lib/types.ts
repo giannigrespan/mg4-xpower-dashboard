@@ -18,6 +18,14 @@ export type Charge = {
   batteryEnd?: number;
   /** Distanza dichiarata dal file, usata solo se l'odometro non è crescente. */
   distanceKm?: number;
+  durationMin?: number;
+  driver?: string;
+  paymentMethod?: string;
+  reason?: string;
+  /** Pieno, come lo segna Drivvo. */
+  fullCharge?: boolean;
+  /** Consumo dichiarato da Drivvo, nell'unità del file. */
+  declaredConsumption?: number;
   source: ChargeSource;
 };
 
@@ -46,6 +54,53 @@ export type Bill = {
 export type MonthMeta = {
   month: string;
   avgTempC: number | null;
+  /** Se vero, la media mensile è una correzione e non viene sostituita da Treviso. */
+  manual?: boolean;
+};
+
+export type DailyTemp = {
+  /** YYYY-MM-DD */
+  date: string;
+  c: number;
+};
+
+/** Riga dello storico mensile della dashboard HTML precedente. Non sostituisce i calcoli live. */
+export type LegacyMonth = {
+  month: string;
+  km: number;
+  kwh: number;
+  kwh100: number | null;
+  costEur: number;
+  euroPerKm: number | null;
+  freeKwh: number;
+  sessions: number;
+  source: string;
+  billEur: number | null;
+  tempC: number | null;
+  provisional: boolean;
+};
+
+export type MoneyEntry = {
+  id: string;
+  vehicle: string;
+  at: string;
+  odometerKm: number | null;
+  totalEur: number;
+  category: string;
+  place: string;
+  driver: string;
+  paymentMethod: string;
+  reason: string;
+  notes: string;
+};
+
+export type ServiceReminder = {
+  id: string;
+  vehicle: string;
+  kind: string;
+  /** YYYY-MM-DD, vuoto se Drivvo ha solo l'odometro. */
+  dueOn: string;
+  odometerKm: number | null;
 };
 
 export type Reminder = {
@@ -59,6 +114,13 @@ export type Vehicle = {
   plate: string;
   batteryKwh: number;
   defaultPricePerKwh: number;
+  active?: boolean;
+  kind?: string;
+  brand?: string;
+  model?: string;
+  year?: number | null;
+  vin?: string;
+  notes?: string;
 };
 
 export type Store = {
@@ -68,6 +130,14 @@ export type Store = {
   wallbox: WallboxSession[];
   bills: Bill[];
   months: MonthMeta[];
+  /** Temperature medie giornaliere già scaricate, per non richiamare la fonte a ogni apertura. */
+  dailyTemps: DailyTemp[];
+  /** Giorno (Europe/Rome) dell'ultimo tentativo di aggiornamento meteo riuscito. */
+  tempSyncedOn: string;
+  legacyMonths: LegacyMonth[];
+  expenses: MoneyEntry[];
+  maintenance: MoneyEntry[];
+  serviceReminders: ServiceReminder[];
   reminder: Reminder;
   updatedAt: string;
 };

@@ -17,6 +17,13 @@ export const GROK_CHARGE_HEADERS = [
   "Prezzo EUR per kWh",
   "Luogo",
   "Note",
+  "Tipo AC DC",
+  "Batteria iniziale %",
+  "Batteria finale %",
+  "Durata min",
+  "Conducente",
+  "Metodo di pagamento",
+  "Motivo",
 ] as const;
 
 export const GROK_WALLBOX_HEADERS = [

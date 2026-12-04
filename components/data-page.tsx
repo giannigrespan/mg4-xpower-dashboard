@@ -63,7 +63,7 @@ export function DataPage() {
       </section>
       <section className="card stack">
         <h2>Importa</h2>
-        <p className="muted">Drivvo: file XLSX con il foglio Rifornimento, oppure il CSV dello storico. Si importano solo le righe elettriche. Wallbox e bollette si riconoscono dalle colonne.</p>
+        <p className="muted">Drivvo: XLSX con i fogli Rifornimento o Rifornimenti, Spese, Manutenzioni, Promemoria e Veicoli. Si importano solo le ricariche elettriche. Una ricarica già presente (stesso minuto, odometro e kWh) non si duplica: si compilano solo i campi ancora vuoti, come tipo AC/DC, batteria, durata, conducente e pagamento. Wallbox e bollette si riconoscono dalle colonne.</p>
         <label className="btn btn-ghost btn-block">
           Scegli file da importare
           <input
@@ -99,11 +99,14 @@ export function DataPage() {
       </section>
       <section className="card stack">
         <h2>Esporta</h2>
-        <p className="muted">I CSV usano le colonne che il progetto MG-Xpower riconosce ogni mese: ricariche, wallbox e bollette. I decimali sono con il punto. L'XLSX ha gli stessi tre fogli.</p>
+        <p className="muted">L'XLSX ha le ricariche nel formato di MG-Xpower e, negli altri fogli, le colonne Drivvo di rifornimenti, spese, manutenzioni e promemoria. I CSV delle ricariche restano quelli che MG-Xpower riconosce. I decimali sono con il punto.</p>
         <a className="btn btn-primary" href="/api/export?format=xlsx">Scarica XLSX</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=ricariche">CSV ricariche</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=wallbox">CSV wallbox</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=bollette">CSV bollette</a>
+        <a className="btn btn-ghost" href="/api/export?format=csv&kind=spese">CSV spese</a>
+        <a className="btn btn-ghost" href="/api/export?format=csv&kind=manutenzioni">CSV manutenzioni</a>
+        <a className="btn btn-ghost" href="/api/export?format=csv&kind=promemoria">CSV promemoria</a>
       </section>
       <section className="card stack install">
         <h2>Installa sul telefono</h2>
@@ -139,9 +142,16 @@ export function DataPage() {
         <p className="muted">Protetta da API_TOKEN. Il prezzo, se manca, è quello del veicolo (predefinito 0,20 €/kWh).</p>
         <pre className="api">{`POST /api/v1/ricariche
 Authorization: Bearer API_TOKEN
-Content-Type: application/json
+{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"prezzo":0.20,"luogo":"casa"}
 
-{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"prezzo":0.20,"luogo":"casa","note":"notturna"}`}</pre>
+POST /api/v1/importa
+Authorization: Bearer API_TOKEN
+{"spese":[{"data":"2026-10-11T16:51","km":25000,"totale":120,"categoria":"Assicurazione"}],
+ "manutenzioni":[{"data":"2026-11-06T12:14","km":26000,"totale":80,"categoria":"Controllo","luogo":"Officina"}],
+ "promemoria":[{"data":"2027-06-01","km":35000,"tipo":"Revisione"}],
+ "veicolo":{"nome":"MG4 XPOWER","targa":"","marca":"MG","modello":"MG4 XPOWER","anno":2023,"batteriaKwh":64},
+ "ricariche":[{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"tipoRicarica":"AC","batteriaIniziale":20,"batteriaFinale":80,"durataMinuti":180,"conducente":"","pagamento":"","posto":"Casa"}],
+ "storicoDashboard":{"mesi":[{"mese":"Mar 2026","km":1,"kwh":1,"kwh100":1,"costo":1,"euroKm":0.001,"kwhGratuiti":0,"sessioni":1,"fonte":"Esempio","bolletta":1,"temp":10}]}}`}</pre>
       </section>
       <section className="card stack">
         <h2>Dati di esempio</h2>
@@ -182,6 +192,11 @@ function VehicleForm() {
   const [plate, setPlate] = useState(store?.vehicle.plate ?? "");
   const [battery, setBattery] = useState(String(store?.vehicle.batteryKwh ?? 64));
   const [price, setPrice] = useState((store?.vehicle.defaultPricePerKwh ?? 0.2).toFixed(2).replace(".", ","));
+  const [brand, setBrand] = useState(store?.vehicle.brand ?? "");
+  const [model, setModel] = useState(store?.vehicle.model ?? "");
+  const [year, setYear] = useState(store?.vehicle.year ? String(store.vehicle.year) : "");
+  const [vin, setVin] = useState(store?.vehicle.vin ?? "");
+  const [notes, setNotes] = useState(store?.vehicle.notes ?? "");
   const [message, setMessage] = useState("");
   if (!store) return null;
   return (
@@ -196,6 +211,11 @@ function VehicleForm() {
             plate,
             batteryKwh: Number(battery.replace(",", ".")),
             defaultPricePerKwh: Number(price.replace(",", ".")),
+            brand,
+            model,
+            year: year ? Number(year) : null,
+            vin,
+            notes,
           },
         })
           .then(() => setMessage("Veicolo salvato."))
@@ -207,6 +227,25 @@ function VehicleForm() {
       </Field>
       <Field label="Targa" hint="Resta solo nell'archivio, non nel codice.">
         <input className="input" value={plate} onChange={(event) => setPlate(event.target.value)} placeholder="opzionale" autoCapitalize="characters" />
+      </Field>
+      <div className="grid-2">
+        <Field label="Marca">
+          <input className="input" value={brand} onChange={(event) => setBrand(event.target.value)} />
+        </Field>
+        <Field label="Modello">
+          <input className="input" value={model} onChange={(event) => setModel(event.target.value)} />
+        </Field>
+      </div>
+      <div className="grid-2">
+        <Field label="Anno">
+          <input className="input" inputMode="numeric" value={year} onChange={(event) => setYear(event.target.value)} />
+        </Field>
+        <Field label="Telaio">
+          <input className="input" value={vin} onChange={(event) => setVin(event.target.value)} />
+        </Field>
+      </div>
+      <Field label="Note veicolo">
+        <input className="input" value={notes} onChange={(event) => setNotes(event.target.value)} />
       </Field>
       <div className="grid-2">
         <Field label="Batteria kWh">

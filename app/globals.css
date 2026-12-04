@@ -56,7 +56,7 @@ a { color: var(--accent); }
   bottom: 0;
   z-index: 30;
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: #12171e;
   border-top: 1px solid var(--border);
   padding-bottom: env(safe-area-inset-bottom);
@@ -70,7 +70,7 @@ a { color: var(--accent); }
   min-height: 58px;
   color: var(--muted);
   text-decoration: none;
-  font-size: 0.68rem;
+  font-size: 0.62rem;
   font-weight: 600;
 }
 .tabbar a.active { color: var(--accent); }
@@ -170,6 +170,8 @@ h3 { margin: 0; font-size: 1rem; }
   border: 0;
 }
 .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seg.seg-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.seg.seg-3 button { font-size: 0.78rem; padding: 0 4px; }
 .seg button { min-height: 44px; border-radius: 12px; border: 1px solid var(--border); background: transparent; font-weight: 700; }
 .seg button.on { background: #1f3b5a; border-color: var(--accent); color: var(--accent); }
 

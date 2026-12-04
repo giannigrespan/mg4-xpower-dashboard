@@ -2,7 +2,7 @@ import { get, put } from "@vercel/blob";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { round } from "./format";
-import { AppError, type Charge, type Store, type StorageMode, type WallboxSession, type Bill } from "./types";
+import { AppError, type Charge, type DailyTemp, type LegacyMonth, type MoneyEntry, type ServiceReminder, type Store, type StorageMode, type WallboxSession, type Bill } from "./types";
 
 const BLOB_PATH = "mg4/store.json";
 const LOCAL_FILE = path.join(process.cwd(), ".data", "store.json");
@@ -41,11 +41,17 @@ function blobAccess(): "public" | "private" {
 export function emptyStore(): Store {
   return {
     version: 1,
-    vehicle: { name: "MG4 XPOWER", plate: "", batteryKwh: 64, defaultPricePerKwh: 0.2 },
+    vehicle: { name: "MG4 XPOWER", plate: "", batteryKwh: 64, defaultPricePerKwh: 0.2, active: true, brand: "", model: "", year: null, vin: "", notes: "", kind: "" },
     charges: [],
     wallbox: [],
     bills: [],
     months: [],
+    dailyTemps: [],
+    tempSyncedOn: "",
+    legacyMonths: [],
+    expenses: [],
+    maintenance: [],
+    serviceReminders: [],
     reminder: { enabled: false, everyDays: null, everyKm: null },
     updatedAt: new Date(0).toISOString(),
   };
@@ -63,6 +69,13 @@ export function normalizeStore(raw: unknown): Store {
       plate: text(vehicle.plate, "").slice(0, 20),
       batteryKwh: clamp(num(vehicle.batteryKwh, 64), 1, 200),
       defaultPricePerKwh: clamp(num(vehicle.defaultPricePerKwh, 0.2), 0, 5),
+      active: vehicle.active !== false,
+      kind: text(vehicle.kind, "").slice(0, 40),
+      brand: text(vehicle.brand, "").slice(0, 40),
+      model: text(vehicle.model, "").slice(0, 40),
+      year: vehicle.year == null ? null : clamp(Number(vehicle.year), 1980, 2100),
+      vin: text(vehicle.vin, "").slice(0, 40),
+      notes: text(vehicle.notes, "").slice(0, 300),
     },
     charges: Array.isArray(o.charges) ? o.charges.map(asCharge).filter((c): c is Charge => c !== null) : [],
     wallbox: Array.isArray(o.wallbox) ? o.wallbox.map(asWallbox).filter((c): c is WallboxSession => c !== null) : [],
@@ -70,8 +83,18 @@ export function normalizeStore(raw: unknown): Store {
     months: Array.isArray(o.months)
       ? o.months
           .filter((m) => m && /^\d{4}-\d{2}$/.test(m.month))
-          .map((m) => ({ month: m.month, avgTempC: m.avgTempC === null || m.avgTempC === undefined ? null : clamp(Number(m.avgTempC), -30, 50) }))
+          .map((m) => ({
+            month: m.month,
+            avgTempC: m.avgTempC === null || m.avgTempC === undefined ? null : clamp(Number(m.avgTempC), -30, 50),
+            manual: m.manual === true || (m.avgTempC != null && m.manual !== false),
+          }))
       : [],
+    dailyTemps: Array.isArray(o.dailyTemps) ? o.dailyTemps.map(asTemp).filter((item): item is DailyTemp => item !== null) : [],
+    tempSyncedOn: /^\d{4}-\d{2}-\d{2}$/.test(o.tempSyncedOn ?? "") ? o.tempSyncedOn ?? "" : "",
+    legacyMonths: Array.isArray(o.legacyMonths) ? o.legacyMonths.map(asLegacy).filter((item): item is LegacyMonth => item !== null) : [],
+    expenses: Array.isArray(o.expenses) ? o.expenses.map(asMoney).filter((item): item is MoneyEntry => item !== null) : [],
+    maintenance: Array.isArray(o.maintenance) ? o.maintenance.map(asMoney).filter((item): item is MoneyEntry => item !== null) : [],
+    serviceReminders: Array.isArray(o.serviceReminders) ? o.serviceReminders.map(asService).filter((item): item is ServiceReminder => item !== null) : [],
     reminder: {
       enabled: Boolean(o.reminder?.enabled),
       everyDays: o.reminder?.everyDays == null ? null : clamp(Number(o.reminder.everyDays), 1, 90),
@@ -156,7 +179,70 @@ function asCharge(value: unknown): Charge | null {
     place: c.place ?? "",
     notes: c.notes ?? "",
     source: c.source ?? "manuale",
+    chargeType: optionalText(c.chargeType, 40),
+    batteryStart: optionalNum(c.batteryStart, 0, 100),
+    batteryEnd: optionalNum(c.batteryEnd, 0, 100),
+    durationMin: optionalNum(c.durationMin, 0, 10000),
+    driver: optionalText(c.driver, 80),
+    paymentMethod: optionalText(c.paymentMethod, 80),
+    reason: optionalText(c.reason, 120),
+    fullCharge: typeof c.fullCharge === "boolean" ? c.fullCharge : undefined,
+    declaredConsumption: optionalNum(c.declaredConsumption, 0, 1000),
+    distanceKm: optionalNum(c.distanceKm, 0, 5000),
   };
+}
+
+function optionalText(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim().slice(0, max);
+  return trimmed || undefined;
+}
+
+function optionalNum(value: unknown, min: number, max: number): number | undefined {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < min || n > max) return undefined;
+  return n;
+}
+
+function asTemp(value: DailyTemp): DailyTemp | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value.date ?? "")) return null;
+  const c = Number(value.c);
+  if (!Number.isFinite(c) || c < -40 || c > 55) return null;
+  return { date: value.date, c: round(c, 1) };
+}
+
+function asMoney(value: MoneyEntry): MoneyEntry | null {
+  if (!value?.id || !value.at || !Number.isFinite(Number(value.totalEur))) return null;
+  return {
+    id: value.id,
+    vehicle: value.vehicle ?? "",
+    at: value.at,
+    odometerKm: value.odometerKm == null || !Number.isFinite(Number(value.odometerKm)) ? null : Number(value.odometerKm),
+    totalEur: Number(value.totalEur),
+    category: value.category ?? "",
+    place: value.place ?? "",
+    driver: value.driver ?? "",
+    paymentMethod: value.paymentMethod ?? "",
+    reason: value.reason ?? "",
+    notes: value.notes ?? "",
+  };
+}
+
+function asService(value: ServiceReminder): ServiceReminder | null {
+  if (!value?.id) return null;
+  if (!value.dueOn && (value.odometerKm == null || !Number.isFinite(Number(value.odometerKm)))) return null;
+  return {
+    id: value.id,
+    vehicle: value.vehicle ?? "",
+    kind: value.kind ?? "",
+    dueOn: /^\d{4}-\d{2}-\d{2}/.test(value.dueOn ?? "") ? value.dueOn.slice(0, 10) : "",
+    odometerKm: value.odometerKm == null || !Number.isFinite(Number(value.odometerKm)) ? null : Number(value.odometerKm),
+  };
+}
+
+function asLegacy(value: LegacyMonth): LegacyMonth | null {
+  if (!value || !/^\d{4}-\d{2}$/.test(value.month ?? "")) return null;
+  return value;
 }
 
 function asWallbox(value: WallboxSession): WallboxSession | null {
