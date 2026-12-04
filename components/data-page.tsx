@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { formatUpdated } from "@/lib/format";
-import { getInstallPrompt, subscribeInstall } from "./pwa";
 import { useStore } from "./store";
-import { Field, Modal } from "./ui";
+import { Field } from "./ui";
 
 type Report = {
   chargesAdded?: number;
@@ -19,17 +18,12 @@ type Report = {
 };
 
 export function DataPage() {
-  const { store, storage, loading, mutate, refresh } = useStore();
+  const { store, storage, loading, refresh } = useStore();
   const [status, setStatus] = useState("");
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
-  const [askSample, setAskSample] = useState(false);
-  const [installable, setInstallable] = useState(false);
-
-  useEffect(() => subscribeInstall(() => setInstallable(Boolean(getInstallPrompt()))), []);
 
   if (loading || !store) return <p className="muted">Carico…</p>;
-  const hasData = store.charges.length + store.wallbox.length + store.bills.length > 0;
 
   async function onFile(file: File) {
     setBusy(true);
@@ -108,82 +102,12 @@ export function DataPage() {
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=manutenzioni">CSV manutenzioni</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=promemoria">CSV promemoria</a>
       </section>
-      <section className="card stack install">
-        <h2>Installa sul telefono</h2>
-        {installable ? (
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => {
-              const prompt = getInstallPrompt();
-              void prompt?.prompt();
-            }}
-          >
-            Installa l'app
-          </button>
-        ) : (
-          <p className="muted">Se il browser non mostra il pulsante, aggiungila a mano.</p>
-        )}
-        <p><strong>iPhone</strong></p>
-        <ol>
-          <li>Apri il sito in Safari.</li>
-          <li>Tocca Condividi.</li>
-          <li>Tocca Aggiungi a Home.</li>
-        </ol>
-        <p><strong>Android</strong></p>
-        <ol>
-          <li>Apri il sito in Chrome.</li>
-          <li>Apri il menu del browser.</li>
-          <li>Tocca Installa app, oppure Aggiungi a schermata Home.</li>
-        </ol>
-      </section>
-      <section className="card stack">
-        <h2>API per l'assistente</h2>
-        <p className="muted">Protetta da API_TOKEN. Il prezzo, se manca, è quello del veicolo (predefinito 0,20 €/kWh).</p>
-        <pre className="api">{`POST /api/v1/ricariche
-Authorization: Bearer API_TOKEN
-{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"prezzo":0.20,"luogo":"casa"}
-
-POST /api/v1/importa
-Authorization: Bearer API_TOKEN
-{"spese":[{"data":"2026-10-11T16:51","km":25000,"totale":120,"categoria":"Assicurazione"}],
- "manutenzioni":[{"data":"2026-11-06T12:14","km":26000,"totale":80,"categoria":"Controllo","luogo":"Officina"}],
- "promemoria":[{"data":"2027-06-01","km":35000,"tipo":"Revisione"}],
- "veicolo":{"nome":"MG4 XPOWER","targa":"","marca":"MG","modello":"MG4 XPOWER","anno":2023,"batteriaKwh":64},
- "ricariche":[{"data":"2026-12-04T07:30","km":25000,"kwh":18.4,"tipoRicarica":"AC","batteriaIniziale":20,"batteriaFinale":80,"durataMinuti":180,"conducente":"","pagamento":"","posto":"Casa"}],
- "storicoDashboard":{"mesi":[{"mese":"Mar 2026","km":1,"kwh":1,"kwh100":1,"costo":1,"euroKm":0.001,"kwhGratuiti":0,"sessioni":1,"fonte":"Esempio","bolletta":1,"temp":10}]}}`}</pre>
-      </section>
-      <section className="card stack">
-        <h2>Dati di esempio</h2>
-        <p className="muted">Numeri fittizi, targa ES000MP. Servono solo per vedere grafici e schermate. Non sono lo storico reale.</p>
-        <button className="btn btn-ghost" type="button" onClick={() => (hasData ? setAskSample(true) : void loadSample(true))}>
-          Carica dati di esempio
-        </button>
-        <p className="hint">
-          Archivio: {storage === "blob" ? "Vercel Blob" : storage === "local" ? "file locale di sviluppo" : "non collegato"}.
-          {store.updatedAt && store.updatedAt !== new Date(0).toISOString() ? ` Aggiornato ${formatUpdated(store.updatedAt)}.` : ""}
-        </p>
-      </section>
-      {askSample ? (
-        <Modal title="Sostituire i dati?" onClose={() => setAskSample(false)}>
-          <p>I dati attuali vengono sostituiti dall'esempio fittizio.</p>
-          <div className="row">
-            <button className="btn btn-danger" type="button" onClick={() => void loadSample(true).finally(() => setAskSample(false))}>Sostituisci</button>
-            <button className="btn btn-ghost" type="button" onClick={() => setAskSample(false)}>Annulla</button>
-          </div>
-        </Modal>
-      ) : null}
+      <p className="hint">
+        Archivio: {storage === "blob" ? "Vercel Blob" : storage === "local" ? "file locale di sviluppo" : "non collegato"}.
+        {store.updatedAt && store.updatedAt !== new Date(0).toISOString() ? ` Aggiornato ${formatUpdated(store.updatedAt)}.` : ""}
+      </p>
     </div>
   );
-
-  async function loadSample(replace: boolean) {
-    try {
-      await mutate({ op: "load-sample", replace });
-      setStatus("Esempio caricato.");
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Non caricato.");
-    }
-  }
 }
 
 function VehicleForm() {
