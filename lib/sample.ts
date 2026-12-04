@@ -1,6 +1,6 @@
 import { buildCharge } from "./charges";
 import { addDays, addMinutes, round } from "./format";
-import type { Bill, MonthMeta, Store, WallboxSession } from "./types";
+import type { Bill, Store, WallboxSession } from "./types";
 
 /**
  * Dati chiaramente fittizi, per provare l'interfaccia.
@@ -67,12 +67,6 @@ export function sampleStore(): Store {
     notes: "Bolletta di esempio",
   }));
 
-  const temps = [22, 25, 24, 18, 12, 7, 5];
-  const months: MonthMeta[] = [...byMonth.keys()].sort().map((month, index) => ({
-    month,
-    avgTempC: temps[index] ?? 10,
-  }));
-
   return {
     version: 1,
     vehicle: {
@@ -80,11 +74,69 @@ export function sampleStore(): Store {
       plate: "ES000MP",
       batteryKwh: 64,
       defaultPricePerKwh: 0.2,
+      active: true,
+      kind: "Auto",
+      brand: "MG",
+      model: "MG4 XPOWER",
+      year: 2024,
+      vin: "",
+      notes: "Anagrafica di esempio",
     },
     charges,
     wallbox,
     bills,
-    months,
+    months: [],
+    dailyTemps: [],
+    tempSyncedOn: "",
+    legacyMonths: [
+      {
+        month: "2026-06",
+        km: 1200,
+        kwh: 210,
+        kwh100: 17.5,
+        costEur: 30,
+        euroPerKm: 0.025,
+        freeKwh: 12,
+        sessions: 6,
+        source: "Esempio",
+        billEur: 48,
+        tempC: 22,
+        provisional: false,
+      },
+    ],
+    expenses: [
+      {
+        id: "esempio-spesa-1",
+        vehicle: "MG4 XPOWER",
+        at: "2026-10-11T09:00",
+        odometerKm: 27000,
+        totalEur: 120,
+        category: "Assicurazione esempio",
+        place: "Agenzia esempio",
+        driver: "",
+        paymentMethod: "Carta esempio",
+        reason: "",
+        notes: "Dato di esempio, non reale",
+      },
+    ],
+    maintenance: [
+      {
+        id: "esempio-manutenzione-1",
+        vehicle: "MG4 XPOWER",
+        at: "2026-11-06T11:00",
+        odometerKm: 27500,
+        totalEur: 80,
+        category: "Controllo esempio",
+        place: "Officina esempio",
+        driver: "",
+        paymentMethod: "",
+        reason: "",
+        notes: "Dato di esempio, non reale",
+      },
+    ],
+    serviceReminders: [
+      { id: "esempio-promemoria-1", vehicle: "MG4 XPOWER", kind: "Revisione esempio", dueOn: "2027-06-01", odometerKm: 35000 },
+    ],
     reminder: { enabled: true, everyDays: 4, everyKm: 300 },
     updatedAt: new Date(0).toISOString(),
   };

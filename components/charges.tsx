@@ -93,7 +93,17 @@ export function Charges() {
             <p className="muted">
               {formatNum(charge.kwh, 1)} kWh · {formatEuro(charge.pricePerKwh, 2)}/kWh · odometro {formatKm(charge.odometerKm)} km
               {charge.km ? ` · ${formatKm(charge.km)} km percorsi` : ""}
+              {charge.chargeType ? ` · ${charge.chargeType}` : ""}
+              {store.dailyTemps.find((item) => item.date === charge.at.slice(0, 10)) ? ` · ${formatNum(store.dailyTemps.find((item) => item.date === charge.at.slice(0, 10))!.c, 1)} °C` : ""}
             </p>
+            {charge.batteryStart != null || charge.batteryEnd != null || charge.durationMin != null || charge.driver || charge.paymentMethod ? (
+              <p className="muted">
+                {charge.batteryStart != null || charge.batteryEnd != null ? `batteria ${charge.batteryStart ?? "—"}–${charge.batteryEnd ?? "—"}%` : ""}
+                {charge.durationMin != null ? ` · ${charge.durationMin} min` : ""}
+                {charge.driver ? ` · ${charge.driver}` : ""}
+                {charge.paymentMethod ? ` · ${charge.paymentMethod}` : ""}
+              </p>
+            ) : null}
             {charge.notes ? <p>{charge.notes}</p> : null}
             <div className="row">
               <button className="btn btn-ghost btn-small" type="button" onClick={() => setEditing(charge)}>Modifica</button>
@@ -159,7 +169,14 @@ function ChargeForm({
   const [location, setLocation] = useState<"casa" | "pubblica">(editing?.location ?? "casa");
   const [place, setPlace] = useState(editing?.place ?? "");
   const [notes, setNotes] = useState(editing?.notes ?? "");
-  const [showNotes, setShowNotes] = useState(Boolean(editing?.notes || editing?.place));
+  const [chargeType, setChargeType] = useState(editing?.chargeType ?? "");
+  const [batteryStart, setBatteryStart] = useState(editing?.batteryStart != null ? String(editing.batteryStart) : "");
+  const [batteryEnd, setBatteryEnd] = useState(editing?.batteryEnd != null ? String(editing.batteryEnd) : "");
+  const [duration, setDuration] = useState(editing?.durationMin != null ? String(editing.durationMin) : "");
+  const [driver, setDriver] = useState(editing?.driver ?? "");
+  const [payment, setPayment] = useState(editing?.paymentMethod ?? "");
+  const [reason, setReason] = useState(editing?.reason ?? "");
+  const [showNotes, setShowNotes] = useState(Boolean(editing?.notes || editing?.place || editing?.driver || editing?.chargeType));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -180,6 +197,13 @@ function ChargeForm({
         luogo: location,
         posto: place,
         note: notes,
+        tipoRicarica: chargeType,
+        batteriaIniziale: batteryStart,
+        batteriaFinale: batteryEnd,
+        durataMinuti: duration,
+        conducente: driver,
+        pagamento: payment,
+        motivo: reason,
       });
       if (!editing) {
         setKm("");
@@ -223,6 +247,35 @@ function ChargeForm({
           </Field>
           <Field label="Note">
             <textarea className="textarea" value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </Field>
+          <Field label="Tipo AC/DC">
+            <select className="select" value={chargeType} onChange={(event) => setChargeType(event.target.value)}>
+              <option value="">Non indicato</option>
+              <option value="AC">AC</option>
+              <option value="DC">DC</option>
+            </select>
+          </Field>
+          <div className="grid-2">
+            <Field label="Batteria iniziale %">
+              <input className="input" inputMode="decimal" value={batteryStart} onChange={(event) => setBatteryStart(event.target.value)} />
+            </Field>
+            <Field label="Batteria finale %">
+              <input className="input" inputMode="decimal" value={batteryEnd} onChange={(event) => setBatteryEnd(event.target.value)} />
+            </Field>
+          </div>
+          <Field label="Durata minuti">
+            <input className="input" inputMode="numeric" value={duration} onChange={(event) => setDuration(event.target.value)} />
+          </Field>
+          <div className="grid-2">
+            <Field label="Conducente">
+              <input className="input" value={driver} onChange={(event) => setDriver(event.target.value)} />
+            </Field>
+            <Field label="Pagamento">
+              <input className="input" value={payment} onChange={(event) => setPayment(event.target.value)} />
+            </Field>
+          </div>
+          <Field label="Motivo">
+            <input className="input" value={reason} onChange={(event) => setReason(event.target.value)} />
           </Field>
         </>
       ) : (

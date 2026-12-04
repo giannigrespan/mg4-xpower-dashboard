@@ -5,6 +5,7 @@ import { apiTokenConfigured, checkApiToken } from "@/lib/session";
 import { withDistances } from "@/lib/stats";
 import { locked, readStore, writeStore } from "@/lib/store";
 import { AppError, type Charge } from "@/lib/types";
+import { ensureTemperatures } from "@/lib/weather";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,13 @@ function present(charge: Charge) {
     luogo: charge.location,
     posto: charge.place,
     note: charge.notes,
+    tipoRicarica: charge.chargeType ?? "",
+    batteriaIniziale: charge.batteryStart ?? null,
+    batteriaFinale: charge.batteryEnd ?? null,
+    durataMinuti: charge.durationMin ?? null,
+    conducente: charge.driver ?? "",
+    pagamento: charge.paymentMethod ?? "",
+    motivo: charge.reason ?? "",
   };
 }
 
@@ -55,8 +63,11 @@ export async function POST(req: NextRequest) {
     const result = await locked(async () => {
       const store = await readStore();
       const next = applyOp(store, { op: "add-charge", source: "api", input: body });
-      if (next.changed) await writeStore(next.store);
-      return next;
+      if (!next.changed) return next;
+      const temps = await ensureTemperatures(next.store);
+      const saved = temps.store;
+      await writeStore(saved);
+      return { ...next, store: saved };
     });
     const charge = result.info.charge as Charge;
     return NextResponse.json(

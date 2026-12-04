@@ -1,5 +1,6 @@
 import { addDays, formatDay, formatKm, formatMonth, formatMonthShort, romeToday, round } from "./format";
 import type { Charge, Store } from "./types";
+import { monthTemp } from "./weather";
 
 export type EnrichedCharge = Charge & { km: number };
 
@@ -61,6 +62,8 @@ export type MonthlyRow = PeriodStats & {
   source: string;
   sessions: number;
   temp: number | null;
+  tempManual: boolean;
+  legacySessions: number | null;
 };
 
 export function monthlyRows(store: Store): MonthlyRow[] {
@@ -70,6 +73,7 @@ export function monthlyRows(store: Store): MonthlyRow[] {
   for (const w of store.wallbox) if (w.startedAt) months.add(w.startedAt.slice(0, 7));
   for (const b of store.bills) months.add(b.month);
   for (const m of store.months) months.add(m.month);
+  for (const m of store.legacyMonths) months.add(m.month);
 
   return [...months]
     .filter((month) => /^\d{4}-\d{2}$/.test(month))
@@ -80,7 +84,8 @@ export function monthlyRows(store: Store): MonthlyRow[] {
       const sessions = store.wallbox.filter((w) => w.startedAt.startsWith(month));
       const wallboxKwh = round(sessions.reduce((sum, w) => sum + w.kwh, 0), 1);
       const bill = store.bills.find((b) => b.month === month) ?? null;
-      const meta = store.months.find((m) => m.month === month);
+      const temp = monthTemp(store, month);
+      const legacy = store.legacyMonths.find((item) => item.month === month);
       let source = "Registro";
       if (sessions.length && charges.length) source = "Wallbox + registro";
       else if (sessions.length) source = "Wallbox";
@@ -96,7 +101,9 @@ export function monthlyRows(store: Store): MonthlyRow[] {
         provisional: Boolean(bill?.provisional),
         source,
         sessions: sessions.length || charges.length,
-        temp: meta?.avgTempC ?? null,
+        temp: temp.c,
+        tempManual: temp.manual,
+        legacySessions: legacy ? legacy.sessions : null,
       };
     });
 }

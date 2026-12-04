@@ -75,9 +75,16 @@ export function importDrivvoRows(rows: string[][], defaultPrice = 0.2): DrivvoIm
     distance: findCol(headers, ["distanza", "distance"]),
     station: findCol(headers, ["distributore", "stazione", "posto", "station", "luogo"]),
     notes: findCol(headers, ["note", "notes", "osserv"]),
-    chargeType: headers.map(norm).findIndex((h) => (h.includes("ricarica") || h.includes("charging")) && !h.includes("carburante") && !h.includes("costo") && !h.includes("prezzo")),
+    time: headers.map(norm).findIndex((h) => h === "ora" || h === "orario" || h === "time" || h.startsWith("ora ")),
+    chargeType: headers.map(norm).findIndex((h) => (h.includes("tipo di ricarica") || h.includes("charging type")) && !h.includes("costo") && !h.includes("prezzo")),
     batteryStart: findCol(headers, ["batteria iniziale"]),
     batteryEnd: findCol(headers, ["batteria finale"]),
+    duration: findCol(headers, ["durata (min)", "durata"]),
+    driver: findCol(headers, ["conducente", "driver"]),
+    payment: findCol(headers, ["metodo di pagamento", "pagamento"]),
+    reason: findCol(headers, ["motivo"]),
+    full: findCol(headers, ["pieno"]),
+    consumption: headers.map(norm).findIndex((h) => h === "consumo" || h.startsWith("consumo (") || h.startsWith("consumo ")),
   };
 
   const charges: Charge[] = [];
@@ -115,18 +122,28 @@ export function importDrivvoRows(rows: string[][], defaultPrice = 0.2): DrivvoIm
     const station = col.station >= 0 ? row[col.station] ?? "" : "";
     const tipo = col.chargeType >= 0 ? row[col.chargeType] ?? "" : "";
     const distance = col.distance >= 0 ? parseNumber(row[col.distance] ?? "") : null;
+    const dateRaw = col.date >= 0 ? row[col.date] ?? "" : "";
+    const timeRaw = col.time >= 0 ? row[col.time] ?? "" : "";
+    const at = combineDateTime(dateRaw, timeRaw);
+    const fullRaw = col.full >= 0 ? (row[col.full] ?? "").trim().toLowerCase() : "";
     const input: ChargeInput = {
-      at: col.date >= 0 ? row[col.date] : undefined,
+      at,
       odometerKm: odo,
       kwh,
       pricePerKwh,
       location: locationFrom(station, tipo),
       place: station,
       notes: col.notes >= 0 ? row[col.notes] : "",
-      chargeType: /^(ac|dc)\b/i.test(tipo.trim()) ? tipo.trim() : undefined,
-      batteryStart: col.batteryStart >= 0 ? parseNumber(row[col.batteryStart] ?? "") ?? undefined : undefined,
-      batteryEnd: col.batteryEnd >= 0 ? parseNumber(row[col.batteryEnd] ?? "") ?? undefined : undefined,
+      chargeType: /^(ac|dc)\b/i.test(tipo.trim()) ? tipo.trim().toUpperCase() : undefined,
+      batteryStart: optionalNumber(col.batteryStart, row),
+      batteryEnd: optionalNumber(col.batteryEnd, row),
       distanceKm: distance && distance > 0 ? distance : undefined,
+      durationMin: optionalNumber(col.duration, row),
+      driver: col.driver >= 0 ? row[col.driver] : undefined,
+      paymentMethod: col.payment >= 0 ? row[col.payment] : undefined,
+      reason: col.reason >= 0 ? row[col.reason] : undefined,
+      fullCharge: fullRaw ? /^(s[iì]|yes|true|1)$/.test(fullRaw) : undefined,
+      declaredConsumption: optionalNumber(col.consumption, row),
       source: "drivvo",
     };
     try {
@@ -138,6 +155,22 @@ export function importDrivvoRows(rows: string[][], defaultPrice = 0.2): DrivvoIm
   }
 
   return { charges, skippedNonElectric, skippedInvalid, errors };
+}
+
+function optionalNumber(index: number, row: string[]): number | undefined {
+  if (index < 0) return undefined;
+  const value = parseNumber(row[index] ?? "");
+  return value === null ? undefined : value;
+}
+
+/** Data e ora di Drivvo stanno spesso in due colonne. Un orario Excel isolato arriva come 1899-...T. */
+function combineDateTime(dateRaw: string, timeRaw: string): string {
+  const time = timeRaw.trim();
+  if (!time) return dateRaw;
+  const clock = time.match(/T(\d{2}:\d{2})/)?.[1] ?? time.match(/^(\d{1,2}:\d{2})/)?.[1];
+  if (!clock) return dateRaw;
+  if (dateRaw.includes("T") || dateRaw.includes(":")) return dateRaw;
+  return `${dateRaw} ${clock}`;
 }
 
 function roundPrice(n: number): number {

@@ -10,6 +10,7 @@ const links = [
   { href: "/ricariche", label: "Ricariche" },
   { href: "/wallbox", label: "Wallbox" },
   { href: "/bollette", label: "Bollette" },
+  { href: "/registro", label: "Registro" },
   { href: "/dati", label: "Dati" },
 ];
 
@@ -111,6 +112,14 @@ function Icon({ name }: { name: string }) {
       <svg {...common}>
         <path d="M7 3h8l3 3v15H7z" />
         <path d="M15 3v4h4M9 12h6M9 16h4" />
+      </svg>
+    );
+  }
+  if (name === "Registro") {
+    return (
+      <svg {...common}>
+        <path d="M8 4h9a1 1 0 0 1 1 1v14H8a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+        <path d="M8 8h7M8 12h7M8 16h4" />
       </svg>
     );
   }

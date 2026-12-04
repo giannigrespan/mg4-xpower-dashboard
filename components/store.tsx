@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Operation } from "@/lib/ops";
 import type { StorageMode, Store } from "@/lib/types";
 
@@ -51,6 +51,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  const syncedFor = useRef("");
+  useEffect(() => {
+    if (!store?.charges.length) return;
+    const key = `${store.charges.length}:${store.tempSyncedOn}`;
+    if (syncedFor.current === key) return;
+    syncedFor.current = key;
+    let alive = true;
+    fetch("/api/temperature", { method: "POST" })
+      .then(async (res) => {
+        if (!alive || !res.ok) return;
+        const data = await res.json();
+        if (data.store) setStore(data.store);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [store?.charges.length, store?.tempSyncedOn]);
 
   const mutate = useCallback(async (op: Operation) => {
     const res = await fetch("/api/mutate", {

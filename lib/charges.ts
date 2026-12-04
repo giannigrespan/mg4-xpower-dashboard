@@ -13,6 +13,12 @@ export type ChargeInput = {
   batteryStart?: number;
   batteryEnd?: number;
   distanceKm?: number;
+  durationMin?: number;
+  driver?: string;
+  paymentMethod?: string;
+  reason?: string;
+  fullCharge?: boolean;
+  declaredConsumption?: number;
   source?: ChargeSource;
 };
 
@@ -43,17 +49,38 @@ export function buildCharge(input: ChargeInput, opts?: { id?: string; defaultPri
     location,
     place: (input.place ?? (location === "casa" ? "Casa" : "")).trim().slice(0, 120),
     notes: (input.notes ?? "").trim().slice(0, 500),
-    chargeType: input.chargeType?.trim().slice(0, 40) || undefined,
-    batteryStart: finiteOrUndefined(input.batteryStart),
-    batteryEnd: finiteOrUndefined(input.batteryEnd),
+    chargeType: clean(input.chargeType, 40),
+    batteryStart: percentOrUndefined(input.batteryStart),
+    batteryEnd: percentOrUndefined(input.batteryEnd),
     distanceKm: input.distanceKm && input.distanceKm > 0 ? round(input.distanceKm, 1) : undefined,
+    durationMin: minutesOrUndefined(input.durationMin),
+    driver: clean(input.driver, 80),
+    paymentMethod: clean(input.paymentMethod, 80),
+    reason: clean(input.reason, 120),
+    fullCharge: typeof input.fullCharge === "boolean" ? input.fullCharge : undefined,
+    declaredConsumption: finiteIn(input.declaredConsumption, 0, 1000),
     source: input.source ?? "manuale",
   };
 }
 
-function finiteOrUndefined(n: number | undefined): number | undefined {
-  if (n === undefined || !Number.isFinite(n)) return undefined;
-  return n;
+function clean(value: string | undefined, max: number): string | undefined {
+  const text = value?.trim().slice(0, max);
+  return text ? text : undefined;
+}
+
+function percentOrUndefined(n: number | undefined): number | undefined {
+  if (n === undefined || !Number.isFinite(n) || n < 0 || n > 100) return undefined;
+  return round(n, 1);
+}
+
+function minutesOrUndefined(n: number | undefined): number | undefined {
+  if (n === undefined || !Number.isFinite(n) || n < 0 || n > 10000) return undefined;
+  return Math.round(n);
+}
+
+function finiteIn(n: number | undefined, min: number, max: number): number | undefined {
+  if (n === undefined || !Number.isFinite(n) || n < min || n > max) return undefined;
+  return round(n, 3);
 }
 
 export function sameCharge(a: Pick<Charge, "at" | "odometerKm" | "kwh">, b: Pick<Charge, "at" | "odometerKm" | "kwh">): boolean {
@@ -89,16 +116,36 @@ export function chargeInputFromApi(body: unknown, source: ChargeSource = "api"):
   else if (luogo.startsWith("cas") || luogo === "home" || luogo === "wallbox") location = "casa";
   else throw new AppError(400, "Luogo non valido: usa casa o pubblica.");
   const atRaw = b.data ?? b.date ?? b.at;
+  const tipoRaw = String(b.tipoRicarica ?? b.tipo ?? b.chargeType ?? "").trim();
+  const tipo = /^(ac|dc)\b/i.test(tipoRaw) ? tipoRaw : undefined;
   return {
     at: atRaw === undefined || atRaw === null ? undefined : String(atRaw),
     odometerKm,
     kwh,
     pricePerKwh,
     location,
-    place: typeof (b.posto ?? b.place ?? b.stazione) === "string" ? String(b.posto ?? b.place ?? b.stazione) : undefined,
+    place: typeof (b.posto ?? b.place ?? b.stazione ?? b.distributore) === "string" ? String(b.posto ?? b.place ?? b.stazione ?? b.distributore) : undefined,
     notes: typeof (b.note ?? b.notes) === "string" ? String(b.note ?? b.notes) : undefined,
+    chargeType: tipo,
+    batteryStart: asNumber(b.batteriaIniziale ?? b.batteryStart),
+    batteryEnd: asNumber(b.batteriaFinale ?? b.batteryEnd),
+    durationMin: asNumber(b.durataMinuti ?? b.durata ?? b.durationMin),
+    driver: typeof (b.conducente ?? b.driver) === "string" ? String(b.conducente ?? b.driver) : undefined,
+    paymentMethod: typeof (b.pagamento ?? b.paymentMethod) === "string" ? String(b.pagamento ?? b.paymentMethod) : undefined,
+    reason: typeof (b.motivo ?? b.reason) === "string" ? String(b.motivo ?? b.reason) : undefined,
+    fullCharge: boolish(b.pieno ?? b.fullCharge),
+    declaredConsumption: asNumber(b.consumo ?? b.declaredConsumption),
+    distanceKm: asNumber(b.distanza ?? b.distanceKm),
     source,
   };
+}
+
+function boolish(value: unknown): boolean | undefined {
+  if (typeof value === "boolean") return value;
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  if (/^(s[iì]|yes|true|1)$/i.test(value.trim())) return true;
+  if (/^(no|false|0)$/i.test(value.trim())) return false;
+  return undefined;
 }
 
 export function chargeInputFromForm(body: unknown): ChargeInput {

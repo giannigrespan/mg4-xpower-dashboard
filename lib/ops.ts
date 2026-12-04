@@ -1,5 +1,6 @@
 import { buildCharge, chargeInputFromApi, chargeInputFromForm, sameCharge, type ChargeInput } from "./charges";
-import { AppError, type Bill, type Charge, type ChargeSource, type Reminder, type Store, type Vehicle, type WallboxSession } from "./types";
+import { buildLegacyMonth, buildMoney, buildServiceReminder, sameMoney, sameReminder, vehiclePatch } from "./entries";
+import { AppError, type Bill, type Charge, type ChargeSource, type MoneyEntry, type Reminder, type Store, type Vehicle, type WallboxSession } from "./types";
 import { parseFlexibleDate, round } from "./format";
 import { sampleStore } from "./sample";
 
@@ -19,6 +20,19 @@ export type Operation =
   | { op: "import-charges"; charges: Charge[] }
   | { op: "import-wallbox"; sessions: WallboxSession[] }
   | { op: "import-bills"; bills: Bill[] }
+  | { op: "import-expenses"; items: unknown[] }
+  | { op: "import-maintenance"; items: unknown[] }
+  | { op: "import-reminders"; items: unknown[] }
+  | { op: "import-legacy"; months: unknown[] }
+  | { op: "add-expense"; input: unknown }
+  | { op: "update-expense"; id: string; input: unknown }
+  | { op: "delete-expense"; id: string }
+  | { op: "add-maintenance"; input: unknown }
+  | { op: "update-maintenance"; id: string; input: unknown }
+  | { op: "delete-maintenance"; id: string }
+  | { op: "add-service-reminder"; input: unknown }
+  | { op: "update-service-reminder"; id: string; input: unknown }
+  | { op: "delete-service-reminder"; id: string }
   | { op: "load-sample"; replace?: boolean };
 
 export type ApplyResult = {
@@ -63,6 +77,32 @@ export function applyOp(store: Store, operation: Operation): ApplyResult {
       return importWallbox(store, operation.sessions);
     case "import-bills":
       return importBills(store, operation.bills);
+    case "import-expenses":
+      return importMoneyList(store, "expenses", operation.items);
+    case "import-maintenance":
+      return importMoneyList(store, "maintenance", operation.items);
+    case "import-reminders":
+      return importReminderList(store, operation.items);
+    case "import-legacy":
+      return importLegacy(store, operation.months);
+    case "add-expense":
+      return addMoney(store, "expenses", operation.input);
+    case "update-expense":
+      return updateMoney(store, "expenses", operation.id, operation.input);
+    case "delete-expense":
+      return removeById(store, "expenses", operation.id, "Spesa non trovata.");
+    case "add-maintenance":
+      return addMoney(store, "maintenance", operation.input);
+    case "update-maintenance":
+      return updateMoney(store, "maintenance", operation.id, operation.input);
+    case "delete-maintenance":
+      return removeById(store, "maintenance", operation.id, "Manutenzione non trovata.");
+    case "add-service-reminder":
+      return addServiceReminder(store, operation.input);
+    case "update-service-reminder":
+      return updateServiceReminder(store, operation.id, operation.input);
+    case "delete-service-reminder":
+      return removeById(store, "serviceReminders", operation.id, "Promemoria non trovato.");
     case "load-sample":
       return loadSample(store, Boolean(operation.replace));
     default:
@@ -130,7 +170,12 @@ function updateBill(store: Store, id: string, input: unknown): ApplyResult {
   };
 }
 
-function removeById(store: Store, key: "charges" | "wallbox" | "bills", id: string, missing: string): ApplyResult {
+function removeById(
+  store: Store,
+  key: "charges" | "wallbox" | "bills" | "expenses" | "maintenance" | "serviceReminders",
+  id: string,
+  missing: string,
+): ApplyResult {
   const list = store[key];
   if (!list.some((item) => item.id === id)) throw new AppError(404, missing);
   return {
@@ -163,17 +208,27 @@ function setReminder(store: Store, reminder: Reminder): ApplyResult {
 }
 
 function setVehicle(store: Store, patch: Partial<Vehicle>): ApplyResult {
-  const name = (patch.name ?? store.vehicle.name).trim().slice(0, 80);
-  const plate = (patch.plate ?? store.vehicle.plate).trim().slice(0, 20);
-  const battery = Number(patch.batteryKwh ?? store.vehicle.batteryKwh);
-  const price = Number(patch.defaultPricePerKwh ?? store.vehicle.defaultPricePerKwh);
+  const normalized = vehiclePatch(patch);
+  const name = (normalized.name ?? store.vehicle.name).trim().slice(0, 80);
+  const plate = (normalized.plate ?? store.vehicle.plate).trim().slice(0, 20);
+  const battery = Number(normalized.batteryKwh ?? store.vehicle.batteryKwh);
+  const price = Number(normalized.defaultPricePerKwh ?? store.vehicle.defaultPricePerKwh);
   if (!name) throw new AppError(400, "Il nome del veicolo è obbligatorio.");
   if (!Number.isFinite(battery) || battery < 1 || battery > 200) throw new AppError(400, "Capacità batteria non valida.");
   if (!Number.isFinite(price) || price < 0 || price > 5) throw new AppError(400, "Il prezzo predefinito deve essere tra 0 e 5 euro.");
+  const year = normalized.year === undefined ? store.vehicle.year ?? null : normalized.year;
   return {
     store: touch({
       ...store,
-      vehicle: { name, plate, batteryKwh: battery, defaultPricePerKwh: round(price, 4) },
+      vehicle: {
+        ...store.vehicle,
+        ...normalized,
+        name,
+        plate,
+        batteryKwh: round(battery, 1),
+        defaultPricePerKwh: round(price, 4),
+        year: year == null ? null : Math.round(year),
+      },
     }),
     changed: true,
     info: {},
@@ -186,28 +241,54 @@ function setMonth(store: Store, month: string, avgTempC: number | null): ApplyRe
     throw new AppError(400, "Temperatura non valida.");
   }
   const months = store.months.filter((item) => item.month !== month);
-  if (avgTempC !== null) months.push({ month, avgTempC: round(avgTempC, 1) });
+  if (avgTempC !== null) months.push({ month, avgTempC: round(avgTempC, 1), manual: true });
   return { store: touch({ ...store, months }), changed: true, info: {} };
 }
 
 function importCharges(store: Store, incoming: Charge[]): ApplyResult {
   let added = 0;
   let duplicates = 0;
+  let enriched = 0;
   const charges = [...store.charges];
   for (const raw of incoming) {
     const charge = buildCharge(raw, { id: raw.id || crypto.randomUUID(), defaultPrice: store.vehicle.defaultPricePerKwh });
-    if (charges.some((item) => sameCharge(item, charge))) {
-      duplicates++;
+    const index = charges.findIndex((item) => sameCharge(item, charge));
+    if (index >= 0) {
+      const next = fillCharge(charges[index], charge);
+      if (JSON.stringify(next) !== JSON.stringify(charges[index])) {
+        charges[index] = next;
+        enriched++;
+      } else duplicates++;
       continue;
     }
     charges.push(charge);
     added++;
     if (charges.length > 5000) throw new AppError(400, "Importazione oltre il limite di 5000 ricariche.");
   }
+  const changed = added > 0 || enriched > 0;
   return {
-    store: added ? touch({ ...store, charges }) : store,
-    changed: added > 0,
-    info: { added, duplicates },
+    store: changed ? touch({ ...store, charges }) : store,
+    changed,
+    info: { added, duplicates, enriched },
+  };
+}
+
+function fillCharge(current: Charge, incoming: Charge): Charge {
+  const keep = (value: string | undefined, next: string | undefined) => (value && value.trim() ? value : next);
+  return {
+    ...current,
+    place: keep(current.place, incoming.place) || current.place,
+    notes: keep(current.notes, incoming.notes) || "",
+    chargeType: current.chargeType || incoming.chargeType,
+    batteryStart: current.batteryStart ?? incoming.batteryStart,
+    batteryEnd: current.batteryEnd ?? incoming.batteryEnd,
+    durationMin: current.durationMin ?? incoming.durationMin,
+    driver: keep(current.driver, incoming.driver),
+    paymentMethod: keep(current.paymentMethod, incoming.paymentMethod),
+    reason: keep(current.reason, incoming.reason),
+    fullCharge: current.fullCharge ?? incoming.fullCharge,
+    declaredConsumption: current.declaredConsumption ?? incoming.declaredConsumption,
+    distanceKm: current.distanceKm ?? incoming.distanceKm,
   };
 }
 
@@ -244,8 +325,114 @@ function importBills(store: Store, incoming: Bill[]): ApplyResult {
   return { store: added ? touch({ ...store, bills }) : store, changed: added > 0, info: { added } };
 }
 
+function importMoneyList(store: Store, key: "expenses" | "maintenance", items: unknown[]): ApplyResult {
+  let added = 0;
+  let duplicates = 0;
+  const list = [...store[key]];
+  for (const raw of items) {
+    const item = buildMoney(raw);
+    if (list.some((current) => sameMoney(current, item))) {
+      duplicates++;
+      continue;
+    }
+    list.push(item);
+    added++;
+    if (list.length > 2000) throw new AppError(400, "Troppe voci.");
+  }
+  return {
+    store: added ? touch({ ...store, [key]: list }) : store,
+    changed: added > 0,
+    info: { added, duplicates },
+  };
+}
+
+function addMoney(store: Store, key: "expenses" | "maintenance", input: unknown): ApplyResult {
+  const item = buildMoney(input);
+  if (store[key].some((current) => sameMoney(current, item))) {
+    return { store, changed: false, info: { item, duplicate: true } };
+  }
+  return { store: touch({ ...store, [key]: [...store[key], item] }), changed: true, info: { item, duplicate: false } };
+}
+
+function updateMoney(store: Store, key: "expenses" | "maintenance", id: string, input: unknown): ApplyResult {
+  if (!store[key].some((item) => item.id === id)) throw new AppError(404, "Voce non trovata.");
+  const item = buildMoney(input, id);
+  return {
+    store: touch({ ...store, [key]: store[key].map((current) => (current.id === id ? item : current)) }),
+    changed: true,
+    info: { item },
+  };
+}
+
+function importReminderList(store: Store, items: unknown[]): ApplyResult {
+  let added = 0;
+  let duplicates = 0;
+  const list = [...store.serviceReminders];
+  for (const raw of items) {
+    const item = buildServiceReminder(raw);
+    if (list.some((current) => sameReminder(current, item))) {
+      duplicates++;
+      continue;
+    }
+    list.push(item);
+    added++;
+  }
+  return {
+    store: added ? touch({ ...store, serviceReminders: list }) : store,
+    changed: added > 0,
+    info: { added, duplicates },
+  };
+}
+
+function addServiceReminder(store: Store, input: unknown): ApplyResult {
+  const item = buildServiceReminder(input);
+  if (store.serviceReminders.some((current) => sameReminder(current, item))) {
+    return { store, changed: false, info: { item, duplicate: true } };
+  }
+  return { store: touch({ ...store, serviceReminders: [...store.serviceReminders, item] }), changed: true, info: { item, duplicate: false } };
+}
+
+function updateServiceReminder(store: Store, id: string, input: unknown): ApplyResult {
+  if (!store.serviceReminders.some((item) => item.id === id)) throw new AppError(404, "Promemoria non trovato.");
+  const item = buildServiceReminder(input, id);
+  return {
+    store: touch({ ...store, serviceReminders: store.serviceReminders.map((current) => (current.id === id ? item : current)) }),
+    changed: true,
+    info: { item },
+  };
+}
+
+function importLegacy(store: Store, months: unknown[]): ApplyResult {
+  const legacyMonths = [...store.legacyMonths];
+  const bills = [...store.bills];
+  let added = 0;
+  for (const raw of months) {
+    const month = buildLegacyMonth(raw);
+    const index = legacyMonths.findIndex((item) => item.month === month.month);
+    if (index >= 0) legacyMonths[index] = month;
+    else legacyMonths.push(month);
+    added++;
+    if (month.billEur !== null && !bills.some((bill) => bill.month === month.month)) {
+      bills.push({
+        id: crypto.randomUUID(),
+        month: month.month,
+        totalKwh: 0,
+        totalEur: month.billEur,
+        fixedEur: 0,
+        provisional: month.provisional,
+        notes: "Importo della dashboard precedente. I kWh della bolletta non erano indicati.",
+      });
+    }
+  }
+  return {
+    store: added ? touch({ ...store, legacyMonths, bills }) : store,
+    changed: added > 0,
+    info: { added, bills: bills.length },
+  };
+}
+
 function loadSample(store: Store, replace: boolean): ApplyResult {
-  const hasData = store.charges.length + store.wallbox.length + store.bills.length > 0;
+  const hasData = store.charges.length + store.wallbox.length + store.bills.length + store.expenses.length + store.maintenance.length > 0;
   if (hasData && !replace) throw new AppError(409, "Ci sono già dei dati. Conferma la sostituzione.");
   const sample = sampleStore();
   sample.updatedAt = new Date().toISOString();
