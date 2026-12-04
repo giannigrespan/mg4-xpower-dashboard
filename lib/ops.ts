@@ -2,7 +2,6 @@ import { buildCharge, chargeInputFromApi, chargeInputFromForm, sameCharge, type 
 import { buildLegacyMonth, buildMoney, buildServiceReminder, sameMoney, sameReminder, vehiclePatch } from "./entries";
 import { AppError, type Bill, type Charge, type ChargeSource, type MoneyEntry, type Reminder, type Store, type Vehicle, type WallboxSession } from "./types";
 import { parseFlexibleDate, round } from "./format";
-import { sampleStore } from "./sample";
 
 export type Operation =
   | { op: "add-charge"; input: unknown; source?: ChargeSource }
@@ -33,7 +32,15 @@ export type Operation =
   | { op: "add-service-reminder"; input: unknown }
   | { op: "update-service-reminder"; id: string; input: unknown }
   | { op: "delete-service-reminder"; id: string }
-  | { op: "load-sample"; replace?: boolean };
+  | { op: "delete-range"; from: string; to: string; types: RangeType[] };
+
+export const RANGE_TYPES = ["ricariche", "bollette", "spese", "manutenzioni", "promemoria"] as const;
+export type RangeType = (typeof RANGE_TYPES)[number];
+
+export type RangeDeletion = {
+  counts: Record<RangeType, number>;
+  ids: Record<RangeType, string[]>;
+};
 
 export type ApplyResult = {
   store: Store;
@@ -103,8 +110,8 @@ export function applyOp(store: Store, operation: Operation): ApplyResult {
       return updateServiceReminder(store, operation.id, operation.input);
     case "delete-service-reminder":
       return removeById(store, "serviceReminders", operation.id, "Promemoria non trovato.");
-    case "load-sample":
-      return loadSample(store, Boolean(operation.replace));
+    case "delete-range":
+      return deleteRange(store, operation.from, operation.to, operation.types);
     default:
       throw new AppError(400, "Operazione sconosciuta.");
   }
@@ -431,12 +438,112 @@ function importLegacy(store: Store, months: unknown[]): ApplyResult {
   };
 }
 
-function loadSample(store: Store, replace: boolean): ApplyResult {
-  const hasData = store.charges.length + store.wallbox.length + store.bills.length + store.expenses.length + store.maintenance.length > 0;
-  if (hasData && !replace) throw new AppError(409, "Ci sono già dei dati. Conferma la sostituzione.");
-  const sample = sampleStore();
-  sample.updatedAt = new Date().toISOString();
-  return { store: sample, changed: true, info: { sample: true } };
+export function isIsoDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+function emptyDeletion(): RangeDeletion {
+  return {
+    counts: { ricariche: 0, bollette: 0, spese: 0, manutenzioni: 0, promemoria: 0 },
+    ids: { ricariche: [], bollette: [], spese: [], manutenzioni: [], promemoria: [] },
+  };
+}
+
+function pushId(list: string[], id: string) {
+  if (!list.includes(id)) list.push(id);
+}
+
+function dayInRange(value: string, from: string, to: string): boolean {
+  const day = value.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= from && day <= to;
+}
+
+/** Il mese AAAA-MM cade nell'intervallo se almeno un suo giorno è compreso fra da e a, estremi inclusi. */
+function monthInRange(month: string, from: string, to: string): boolean {
+  if (!/^\d{4}-\d{2}$/.test(month)) return false;
+  const [year, monthNumber] = month.split("-").map(Number);
+  const last = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const start = `${month}-01`;
+  const end = `${month}-${String(last).padStart(2, "0")}`;
+  return start <= to && end >= from;
+}
+
+export function collectRangeIds(store: Store, from: string, to: string, types: RangeType[]): RangeDeletion {
+  const want = new Set(types);
+  const out = emptyDeletion();
+  if (want.has("ricariche")) {
+    for (const item of store.charges) if (dayInRange(item.at, from, to)) pushId(out.ids.ricariche, item.id);
+  }
+  if (want.has("bollette")) {
+    for (const item of store.bills) if (monthInRange(item.month, from, to)) pushId(out.ids.bollette, item.id);
+  }
+  if (want.has("spese")) {
+    for (const item of store.expenses) if (dayInRange(item.at, from, to)) pushId(out.ids.spese, item.id);
+  }
+  if (want.has("manutenzioni")) {
+    for (const item of store.maintenance) if (dayInRange(item.at, from, to)) pushId(out.ids.manutenzioni, item.id);
+  }
+  if (want.has("promemoria")) {
+    for (const item of store.serviceReminders) {
+      if (item.dueOn && dayInRange(item.dueOn, from, to)) pushId(out.ids.promemoria, item.id);
+    }
+  }
+  for (const key of RANGE_TYPES) out.counts[key] = out.ids[key].length;
+  return out;
+}
+
+export function parseDeleteRange(input: unknown): { from: string; to: string; types: RangeType[]; preview: boolean } {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new AppError(400, "elimina deve essere un oggetto con da e a.");
+  }
+  const body = input as Record<string, unknown>;
+  const from = String(body.da ?? "");
+  const to = String(body.a ?? "");
+  if (!isIsoDay(from) || !isIsoDay(to) || from > to) {
+    throw new AppError(400, "elimina.da e elimina.a devono essere date AAAA-MM-GG, con da non successiva ad a.");
+  }
+  let types: RangeType[] = [...RANGE_TYPES];
+  if (body.tipi !== undefined && body.tipi !== null) {
+    if (!Array.isArray(body.tipi) || body.tipi.length === 0) {
+      throw new AppError(400, "elimina.tipi deve elencare almeno un tipo, oppure va omesso.");
+    }
+    const known = new Set<string>(RANGE_TYPES);
+    const picked: RangeType[] = [];
+    for (const item of body.tipi) {
+      if (typeof item !== "string" || !known.has(item)) {
+        throw new AppError(400, "Tipo non riconosciuto in elimina.tipi. Ammessi: ricariche, bollette, spese, manutenzioni, promemoria.");
+      }
+      if (!picked.includes(item as RangeType)) picked.push(item as RangeType);
+    }
+    types = picked;
+  }
+  if (body.solo_anteprima !== undefined && typeof body.solo_anteprima !== "boolean") {
+    throw new AppError(400, "solo_anteprima deve essere true o false.");
+  }
+  return { from, to, types, preview: body.solo_anteprima === true };
+}
+
+const RANGE_KEYS = {
+  ricariche: ["charges", "Ricarica non trovata."],
+  bollette: ["bills", "Bolletta non trovata."],
+  spese: ["expenses", "Spesa non trovata."],
+  manutenzioni: ["maintenance", "Manutenzione non trovata."],
+  promemoria: ["serviceReminders", "Promemoria non trovato."],
+} as const;
+
+function deleteRange(store: Store, from: string, to: string, types: RangeType[]): ApplyResult {
+  if (!isIsoDay(from) || !isIsoDay(to) || from > to) throw new AppError(400, "Intervallo date non valido.");
+  const plan = collectRangeIds(store, from, to, types);
+  let next = store;
+  for (const type of RANGE_TYPES) {
+    const [key, missing] = RANGE_KEYS[type];
+    for (const id of plan.ids[type]) next = removeById(next, key, id, missing).store;
+  }
+  const changed = RANGE_TYPES.some((type) => plan.counts[type] > 0);
+  return { store: next, changed, info: { deletion: plan } };
 }
 
 function sameSession(a: WallboxSession, b: WallboxSession): boolean {

@@ -238,17 +238,6 @@ th { color: var(--muted); font-size: 0.75rem; font-weight: 650; }
 .login-card h1 { margin: 0; font-size: 2rem; letter-spacing: -0.04em; }
 .status { min-height: 1.2em; }
 
-.install ol { margin: 8px 0 0; padding-left: 18px; }
-.install li { margin: 4px 0; }
-pre.api {
-  overflow-x: auto;
-  background: #0d1117;
-  border-radius: 12px;
-  padding: 12px;
-  font-size: 0.78rem;
-  line-height: 1.45;
-}
-
 @media (min-width: 860px) {
   .tabbar { position: sticky; top: 0; }
   .topbar { position: static; }

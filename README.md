@@ -77,7 +77,7 @@ Dopo il deploy, apri l'indirizzo del progetto (oggi `https://mg4-xpower-dashboar
 - **iPhone:** Safari → Condividi → Aggiungi a Home.
 - **Android:** Chrome → menu → Installa app, oppure Aggiungi a schermata Home.
 
-Nella pagina Dati, se il browser lo consente, c'è anche il pulsante Installa l'app. Senza rete si rivede l'ultima schermata; le modifiche richiedono la connessione.
+Il manifest e il service worker restano attivi. Senza rete si rivede l'ultima schermata; le modifiche richiedono la connessione.
 
 ## Importare lo storico Drivvo
 
@@ -124,12 +124,38 @@ Campi aggiunti di `ricariche`, tutti facoltativi e compatibili con il POST singo
 
 `storicoDashboard.mesi` accetta `mese` come `AAAA-MM` o `Mar 2026`. `bolletta` null non crea una bolletta. Se il mese non ha già una bolletta, l'importo viene aggiunto in Bollette con kWh a zero, perché la pagina vecchia non li riportava.
 
-Elenco delle ultime:
+Elenco delle ultime 20 ricariche, al massimo 50 con `?limit=`:
 
 ```bash
 curl https://mg4-xpower-dashboard.vercel.app/api/v1/ricariche \
   -H "Authorization: Bearer $API_TOKEN"
 ```
+
+Copia completa per verificare, senza limite e senza PIN. Solo `Authorization: Bearer API_TOKEN`.
+
+```bash
+curl https://mg4-xpower-dashboard.vercel.app/api/v1/export \
+  -H "Authorization: Bearer $API_TOKEN"
+```
+
+La risposta è un JSON con `ricariche` (tutte, con id e tutti i campi), `bollette`, `spese`, `manutenzioni`, `promemoria` e `storico` (i mesi della dashboard precedente). Non include wallbox né il veicolo.
+
+Cancellare un intervallo di date, sempre con lo stesso token. Il campo è opzionale su `POST /api/v1/importa` e non tocca le altre chiavi se è assente. Prima si cancella, poi si importano gli altri campi dello stesso corpo: un record importato nella stessa richiesta resta anche se la data cade nell'intervallo.
+
+```bash
+curl -X POST https://mg4-xpower-dashboard.vercel.app/api/v1/importa \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"elimina":{"da":"2025-07-01","a":"2025-08-31","solo_anteprima":true}}'
+```
+
+- `da` e `a` sono date `AAAA-MM-GG`, estremi inclusi, `da` non successiva ad `a`.
+- `tipi`, se omesso, vale tutti: `ricariche`, `bollette`, `spese`, `manutenzioni`, `promemoria`. Un elenco restringe la cancellazione. Wallbox, veicolo, temperature e storico mensile non si cancellano.
+- Ricariche, spese e manutenzioni si confrontano sulla data (i primi 10 caratteri). I promemoria senza data restano. Una bolletta si cancella se il suo mese `AAAA-MM` ha almeno un giorno dentro l'intervallo.
+- `solo_anteprima` può stare dentro `elimina` oppure alla radice del JSON. Vale solo con `elimina`. Deve essere booleano. Con `true` non si cancella nulla e la risposta aggiunge `record`, l'elenco che verrebbe eliminato, con la stessa forma di `GET /api/v1/export`. Se il corpo non contiene altri dati da importare, l'archivio non viene riscritto.
+- La risposta, quando `elimina` è presente, ha `anteprima`, `eliminati` (conteggi per tipo, anche gli zeri) e `idEliminati` (gli id, negli stessi cinque tipi). Senza anteprima gli id sono quelli già tolti.
+
+Per togliere luglio e agosto 2025 dopo aver controllato l'anteprima, ripeti la stessa chiamata senza `solo_anteprima`.
 
 ## Script
 

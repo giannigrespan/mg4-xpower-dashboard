@@ -1,8 +1,9 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "./csv";
+import { archiveRecords } from "./api-view";
 import { importSheets } from "./import-all";
-import { applyOp } from "./ops";
+import { applyOp, collectRangeIds, parseDeleteRange } from "./ops";
 import { emptyStore } from "./store";
 import { monthlyRows } from "./stats";
 import { mergeDailyTemps, monthTemp } from "./weather";
@@ -111,5 +112,73 @@ describe("temperature di Treviso", () => {
     expect(monthTemp(corrected.store, "2026-06")).toEqual({ c: 30, manual: true });
     const cleared = applyOp(corrected.store, { op: "set-month", month: "2026-06", avgTempC: null });
     expect(monthTemp(cleared.store, "2026-06").c).toBe(21);
+  });
+});
+
+describe("cancellazione per intervallo", () => {
+  it("toglie solo i record la cui data cade fra i due estremi", () => {
+    let store = emptyStore();
+    for (const data of ["2025-06-30T22:00", "2025-07-01T08:00", "2025-08-31T23:00", "2025-09-01T00:10"]) {
+      store = applyOp(store, { op: "add-charge", input: { data, km: 1000, kwh: 10, prezzo: 0.2, luogo: "casa" } }).store;
+    }
+    store = applyOp(store, { op: "add-expense", input: { data: "2025-07-15T10:00", totale: 12, categoria: "Test" } }).store;
+    store = applyOp(store, { op: "add-maintenance", input: { data: "2025-09-02T10:00", totale: 8, categoria: "Test" } }).store;
+    store = applyOp(store, { op: "add-service-reminder", input: { tipo: "Senza data", km: 2000 } }).store;
+    store = applyOp(store, { op: "add-service-reminder", input: { tipo: "In luglio", data: "2025-07-20", km: 1500 } }).store;
+    store = applyOp(store, {
+      op: "import-bills",
+      bills: ["2025-06", "2025-07", "2025-08"].map((month) => ({
+        id: month,
+        month,
+        totalKwh: 1,
+        totalEur: 1,
+        fixedEur: 0,
+        provisional: false,
+        notes: "",
+      })),
+    }).store;
+    store.wallbox = [{ id: "w", startedAt: "2025-07-02T08:00", endedAt: "", kwh: 11, notes: "" }];
+    store.legacyMonths = [{
+      month: "2025-07",
+      km: 1,
+      kwh: 1,
+      kwh100: null,
+      costEur: 1,
+      euroPerKm: null,
+      freeKwh: 0,
+      sessions: 1,
+      source: "Esempio",
+      billEur: null,
+      tempC: null,
+      provisional: false,
+    }];
+
+    const parsed = parseDeleteRange({ da: "2025-07-01", a: "2025-08-31", solo_anteprima: true });
+    expect(parsed.preview).toBe(true);
+    expect(parsed.types).toEqual(["ricariche", "bollette", "spese", "manutenzioni", "promemoria"]);
+    const plan = collectRangeIds(store, parsed.from, parsed.to, parsed.types);
+    expect(plan.counts).toEqual({ ricariche: 2, bollette: 2, spese: 1, manutenzioni: 0, promemoria: 1 });
+    expect(collectRangeIds(store, "2025-07-10", "2025-07-12", ["bollette"]).ids.bollette).toEqual(["2025-07"]);
+
+    const deleted = applyOp(store, { op: "delete-range", from: parsed.from, to: parsed.to, types: parsed.types });
+    expect(deleted.store.charges.map((item) => item.at.slice(0, 10))).toEqual(["2025-06-30", "2025-09-01"]);
+    expect(deleted.store.bills.map((item) => item.month)).toEqual(["2025-06"]);
+    expect(deleted.store.expenses).toHaveLength(0);
+    expect(deleted.store.maintenance).toHaveLength(1);
+    expect(deleted.store.serviceReminders.map((item) => item.kind)).toEqual(["Senza data"]);
+    expect(deleted.store.wallbox).toHaveLength(1);
+    expect(deleted.store.legacyMonths).toHaveLength(1);
+    expect(archiveRecords(deleted.store).ricariche).toHaveLength(2);
+    expect(archiveRecords(store).storico[0].mese).toBe("2025-07");
+
+    const onlyCharges = applyOp(store, { op: "delete-range", from: "2025-07-01", to: "2025-08-31", types: ["ricariche"] });
+    expect(onlyCharges.store.charges).toHaveLength(2);
+    expect(onlyCharges.store.bills).toHaveLength(3);
+  });
+
+  it("rifiuta date impossibili, intervalli invertiti e tipi sconosciuti", () => {
+    expect(() => parseDeleteRange({ da: "2025-08-01", a: "2025-07-01" })).toThrow(/da non successiva/);
+    expect(() => parseDeleteRange({ da: "2025-02-31", a: "2025-03-01" })).toThrow(/AAAA-MM-GG/);
+    expect(() => parseDeleteRange({ da: "2025-07-01", a: "2025-08-31", tipi: ["wallbox"] })).toThrow(/Tipo non riconosciuto/);
   });
 });

@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { recordsForDeletion } from "@/lib/api-view";
 import { buildCharge, chargeInputFromApi } from "@/lib/charges";
 import { monthKey } from "@/lib/entries";
 import { jsonError } from "@/lib/guard";
-import { applyOp } from "@/lib/ops";
+import { applyOp, collectRangeIds, parseDeleteRange, type RangeDeletion } from "@/lib/ops";
 import { apiTokenConfigured, checkApiToken } from "@/lib/session";
 import { locked, readStore, writeStore } from "@/lib/store";
 import { AppError, type Bill, type Charge } from "@/lib/types";
@@ -50,9 +51,31 @@ export async function POST(req: NextRequest) {
       return buildCharge({ ...input, source: source === "api" ? "api" : "drivvo" });
     });
     const storico = b.storicoDashboard && typeof b.storicoDashboard === "object" ? (b.storicoDashboard as { mesi?: unknown }).mesi : b.mesi;
+    if (b.solo_anteprima !== undefined && typeof b.solo_anteprima !== "boolean") {
+      throw new AppError(400, "solo_anteprima deve essere true o false.");
+    }
+    const elimina = b.elimina === undefined ? null : parseDeleteRange(b.elimina);
+    const preview = Boolean(elimina && (elimina.preview || b.solo_anteprima === true));
+    const hasImport = Boolean(
+      (b.veicolo && typeof b.veicolo === "object") ||
+        charges.length ||
+        list(b.spese).length ||
+        list(b.manutenzioni).length ||
+        list(b.promemoria).length ||
+        list(b.bollette).length ||
+        list(storico).length,
+    );
 
     const result = await locked(async () => {
       let store = await readStore();
+      const plan: RangeDeletion | null = elimina ? collectRangeIds(store, elimina.from, elimina.to, elimina.types) : null;
+      const record = plan ? recordsForDeletion(store, plan.ids) : null;
+      if (elimina && !preview) {
+        store = applyOp(store, { op: "delete-range", from: elimina.from, to: elimina.to, types: elimina.types }).store;
+      }
+      if (preview && !hasImport) {
+        return { info: {} as Record<string, number>, temperatureError: null, giorniTemperatura: store.dailyTemps.length, plan, record, wrote: false };
+      }
       const info: Record<string, number> = {};
       if (b.veicolo && typeof b.veicolo === "object") {
         store = applyOp(store, { op: "set-vehicle", vehicle: b.veicolo as never }).store;
@@ -96,14 +119,28 @@ export async function POST(req: NextRequest) {
       const temps = await ensureTemperatures(store);
       store = temps.store;
       await writeStore(store);
-      return { info, temperatureError: temps.error ?? null, giorniTemperatura: store.dailyTemps.length };
+      return { info, temperatureError: temps.error ?? null, giorniTemperatura: store.dailyTemps.length, plan, record, wrote: true };
     });
+
+    const deletion = result.plan
+      ? {
+          anteprima: preview,
+          eliminati: result.plan.counts,
+          idEliminati: result.plan.ids,
+          ...(preview ? { record: result.record } : {}),
+        }
+      : {};
 
     return NextResponse.json({
       ok: true,
-      ...result.info,
-      giorniTemperatura: result.giorniTemperatura,
-      erroreTemperatura: result.temperatureError,
+      ...(result.wrote
+        ? {
+            ...result.info,
+            giorniTemperatura: result.giorniTemperatura,
+            erroreTemperatura: result.temperatureError,
+          }
+        : {}),
+      ...deletion,
     });
   } catch (error) {
     return jsonError(error);
