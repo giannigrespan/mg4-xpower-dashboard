@@ -103,6 +103,30 @@ export type ServiceReminder = {
   odometerKm: number | null;
 };
 
+export type Trip = {
+  id: string;
+  /** Inizio, ora di parete Europe/Rome: YYYY-MM-DDTHH:mm */
+  startedAt: string;
+  endedAt: string;
+  durationMin: number;
+  km: number;
+  fromLabel: string;
+  toLabel: string;
+  fromLat: number | null;
+  fromLon: number | null;
+  toLat: number | null;
+  toLon: number | null;
+  /** Frazione 0–1. Null se l'export ha 0 e 0, cioè SoC assente. */
+  socStart: number | null;
+  socEnd: number | null;
+  /** (socStart - socEnd) × capacità utile. Null se il SoC manca. */
+  kwh: number | null;
+  unreliable: boolean;
+  reason: string;
+  source: "abrp";
+  vehicle: string;
+};
+
 export type Reminder = {
   enabled: boolean;
   everyDays: number | null;
@@ -113,6 +137,8 @@ export type Vehicle = {
   name: string;
   plate: string;
   batteryKwh: number;
+  /** Capacità usata per stimare i kWh dei viaggi ABRP dal calo di SoC. */
+  usableKwh: number;
   defaultPricePerKwh: number;
   active?: boolean;
   kind?: string;
@@ -138,6 +164,7 @@ export type Store = {
   expenses: MoneyEntry[];
   maintenance: MoneyEntry[];
   serviceReminders: ServiceReminder[];
+  trips: Trip[];
   reminder: Reminder;
   updatedAt: string;
 };

@@ -15,6 +15,8 @@ type Report = {
   skippedInvalid?: number;
   sheets?: string[];
   errors?: string[];
+  tripsAdded?: number;
+  tripsDuplicate?: number;
 };
 
 export function DataPage() {
@@ -57,7 +59,7 @@ export function DataPage() {
       </section>
       <section className="card stack">
         <h2>Importa</h2>
-        <p className="muted">Drivvo: XLSX con i fogli Rifornimento o Rifornimenti, Spese, Manutenzioni, Promemoria e Veicoli. Si importano solo le ricariche elettriche. Una ricarica già presente (stesso minuto, odometro e kWh) non si duplica: si compilano solo i campi ancora vuoti, come tipo AC/DC, batteria, durata, conducente e pagamento. Wallbox e bollette si riconoscono dalle colonne.</p>
+        <p className="muted">Drivvo: XLSX con i fogli Rifornimento o Rifornimenti, Spese, Manutenzioni, Promemoria e Veicoli. Si importano solo le ricariche elettriche. Una ricarica già presente (stesso minuto, odometro e kWh) non si duplica: si compilano solo i campi ancora vuoti, come tipo AC/DC, batteria, durata, conducente e pagamento. Wallbox e bollette si riconoscono dalle colonne. I viaggi ABRP (foglio o CSV con Attività e Orario di inizio) entrano nella pagina Viaggi: stessa partenza e stessi km non si duplicano. Le righe Ricarica di ABRP si ignorano.</p>
         <label className="btn btn-ghost btn-block">
           Scegli file da importare
           <input
@@ -87,6 +89,7 @@ export function DataPage() {
             <li>Non elettriche ignorate: {report.skippedNonElectric ?? 0}, righe scartate: {report.skippedInvalid ?? 0}</li>
             <li>Sessioni wallbox nuove: {report.wallboxAdded ?? 0}</li>
             <li>Bollette scritte: {report.billsUpserted ?? 0}</li>
+            <li>Viaggi nuovi: {report.tripsAdded ?? 0}, già presenti: {report.tripsDuplicate ?? 0}</li>
             {report.errors?.length ? <li>{report.errors[0]}</li> : null}
           </ul>
         ) : null}
@@ -101,6 +104,7 @@ export function DataPage() {
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=spese">CSV spese</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=manutenzioni">CSV manutenzioni</a>
         <a className="btn btn-ghost" href="/api/export?format=csv&kind=promemoria">CSV promemoria</a>
+        <a className="btn btn-ghost" href="/api/export?format=csv&kind=viaggi">CSV viaggi</a>
       </section>
       <p className="hint">
         Archivio: {storage === "blob" ? "Vercel Blob" : storage === "local" ? "file locale di sviluppo" : "non collegato"}.
@@ -115,6 +119,7 @@ function VehicleForm() {
   const [name, setName] = useState(store?.vehicle.name ?? "MG4 XPOWER");
   const [plate, setPlate] = useState(store?.vehicle.plate ?? "");
   const [battery, setBattery] = useState(String(store?.vehicle.batteryKwh ?? 64));
+  const [usable, setUsable] = useState(String(store?.vehicle.usableKwh ?? 61.7).replace(".", ","));
   const [price, setPrice] = useState((store?.vehicle.defaultPricePerKwh ?? 0.2).toFixed(2).replace(".", ","));
   const [brand, setBrand] = useState(store?.vehicle.brand ?? "");
   const [model, setModel] = useState(store?.vehicle.model ?? "");
@@ -134,6 +139,7 @@ function VehicleForm() {
             name,
             plate,
             batteryKwh: Number(battery.replace(",", ".")),
+            usableKwh: Number(usable.replace(",", ".")),
             defaultPricePerKwh: Number(price.replace(",", ".")),
             brand,
             model,
@@ -179,6 +185,9 @@ function VehicleForm() {
           <input className="input" inputMode="decimal" value={price} onChange={(event) => setPrice(event.target.value)} />
         </Field>
       </div>
+      <Field label="Capacità utile kWh" hint="Serve alla stima dei viaggi ABRP. Predefinita 61,7.">
+        <input className="input" inputMode="decimal" value={usable} onChange={(event) => setUsable(event.target.value)} />
+      </Field>
       <button className="btn btn-primary" type="submit">Salva veicolo</button>
       {message ? <p role="status">{message}</p> : null}
     </form>

@@ -1,6 +1,7 @@
 import { buildCharge, chargeInputFromApi, chargeInputFromForm, sameCharge, type ChargeInput } from "./charges";
 import { buildLegacyMonth, buildMoney, buildServiceReminder, sameMoney, sameReminder, vehiclePatch } from "./entries";
-import { AppError, type Bill, type Charge, type ChargeSource, type MoneyEntry, type Reminder, type Store, type Vehicle, type WallboxSession } from "./types";
+import { buildTrip, fillTrip, refreshTrip, sameTrip } from "./trips";
+import { AppError, type Bill, type Charge, type ChargeSource, type MoneyEntry, type Reminder, type Store, type Trip, type Vehicle, type WallboxSession } from "./types";
 import { parseFlexibleDate, round } from "./format";
 
 export type Operation =
@@ -23,6 +24,7 @@ export type Operation =
   | { op: "import-maintenance"; items: unknown[] }
   | { op: "import-reminders"; items: unknown[] }
   | { op: "import-legacy"; months: unknown[] }
+  | { op: "import-trips"; trips: Trip[] }
   | { op: "add-expense"; input: unknown }
   | { op: "update-expense"; id: string; input: unknown }
   | { op: "delete-expense"; id: string }
@@ -34,7 +36,7 @@ export type Operation =
   | { op: "delete-service-reminder"; id: string }
   | { op: "delete-range"; from: string; to: string; types: RangeType[] };
 
-export const RANGE_TYPES = ["ricariche", "bollette", "spese", "manutenzioni", "promemoria"] as const;
+export const RANGE_TYPES = ["ricariche", "bollette", "spese", "manutenzioni", "promemoria", "viaggi"] as const;
 export type RangeType = (typeof RANGE_TYPES)[number];
 
 export type RangeDeletion = {
@@ -92,6 +94,8 @@ export function applyOp(store: Store, operation: Operation): ApplyResult {
       return importReminderList(store, operation.items);
     case "import-legacy":
       return importLegacy(store, operation.months);
+    case "import-trips":
+      return importTrips(store, operation.trips);
     case "add-expense":
       return addMoney(store, "expenses", operation.input);
     case "update-expense":
@@ -179,7 +183,7 @@ function updateBill(store: Store, id: string, input: unknown): ApplyResult {
 
 function removeById(
   store: Store,
-  key: "charges" | "wallbox" | "bills" | "expenses" | "maintenance" | "serviceReminders",
+  key: "charges" | "wallbox" | "bills" | "expenses" | "maintenance" | "serviceReminders" | "trips",
   id: string,
   missing: string,
 ): ApplyResult {
@@ -219,23 +223,28 @@ function setVehicle(store: Store, patch: Partial<Vehicle>): ApplyResult {
   const name = (normalized.name ?? store.vehicle.name).trim().slice(0, 80);
   const plate = (normalized.plate ?? store.vehicle.plate).trim().slice(0, 20);
   const battery = Number(normalized.batteryKwh ?? store.vehicle.batteryKwh);
+  const usable = Number(normalized.usableKwh ?? store.vehicle.usableKwh ?? 61.7);
   const price = Number(normalized.defaultPricePerKwh ?? store.vehicle.defaultPricePerKwh);
   if (!name) throw new AppError(400, "Il nome del veicolo è obbligatorio.");
   if (!Number.isFinite(battery) || battery < 1 || battery > 200) throw new AppError(400, "Capacità batteria non valida.");
+  if (!Number.isFinite(usable) || usable < 10 || usable > 150) throw new AppError(400, "La capacità utile deve essere tra 10 e 150 kWh.");
   if (!Number.isFinite(price) || price < 0 || price > 5) throw new AppError(400, "Il prezzo predefinito deve essere tra 0 e 5 euro.");
   const year = normalized.year === undefined ? store.vehicle.year ?? null : normalized.year;
+  const vehicle = {
+    ...store.vehicle,
+    ...normalized,
+    name,
+    plate,
+    batteryKwh: round(battery, 1),
+    usableKwh: round(usable, 1),
+    defaultPricePerKwh: round(price, 4),
+    year: year == null ? null : Math.round(year),
+  };
   return {
     store: touch({
       ...store,
-      vehicle: {
-        ...store.vehicle,
-        ...normalized,
-        name,
-        plate,
-        batteryKwh: round(battery, 1),
-        defaultPricePerKwh: round(price, 4),
-        year: year == null ? null : Math.round(year),
-      },
+      vehicle,
+      trips: store.trips.map((trip) => refreshTrip(trip, vehicle.usableKwh)),
     }),
     changed: true,
     info: {},
@@ -447,8 +456,8 @@ export function isIsoDay(value: string): boolean {
 
 function emptyDeletion(): RangeDeletion {
   return {
-    counts: { ricariche: 0, bollette: 0, spese: 0, manutenzioni: 0, promemoria: 0 },
-    ids: { ricariche: [], bollette: [], spese: [], manutenzioni: [], promemoria: [] },
+    counts: { ricariche: 0, bollette: 0, spese: 0, manutenzioni: 0, promemoria: 0, viaggi: 0 },
+    ids: { ricariche: [], bollette: [], spese: [], manutenzioni: [], promemoria: [], viaggi: [] },
   };
 }
 
@@ -491,6 +500,9 @@ export function collectRangeIds(store: Store, from: string, to: string, types: R
       if (item.dueOn && dayInRange(item.dueOn, from, to)) pushId(out.ids.promemoria, item.id);
     }
   }
+  if (want.has("viaggi")) {
+    for (const item of store.trips) if (dayInRange(item.startedAt, from, to)) pushId(out.ids.viaggi, item.id);
+  }
   for (const key of RANGE_TYPES) out.counts[key] = out.ids[key].length;
   return out;
 }
@@ -514,7 +526,7 @@ export function parseDeleteRange(input: unknown): { from: string; to: string; ty
     const picked: RangeType[] = [];
     for (const item of body.tipi) {
       if (typeof item !== "string" || !known.has(item)) {
-        throw new AppError(400, "Tipo non riconosciuto in elimina.tipi. Ammessi: ricariche, bollette, spese, manutenzioni, promemoria.");
+        throw new AppError(400, "Tipo non riconosciuto in elimina.tipi. Ammessi: ricariche, bollette, spese, manutenzioni, promemoria, viaggi.");
       }
       if (!picked.includes(item as RangeType)) picked.push(item as RangeType);
     }
@@ -532,6 +544,7 @@ const RANGE_KEYS = {
   spese: ["expenses", "Spesa non trovata."],
   manutenzioni: ["maintenance", "Manutenzione non trovata."],
   promemoria: ["serviceReminders", "Promemoria non trovato."],
+  viaggi: ["trips", "Viaggio non trovato."],
 } as const;
 
 function deleteRange(store: Store, from: string, to: string, types: RangeType[]): ApplyResult {
@@ -544,6 +557,35 @@ function deleteRange(store: Store, from: string, to: string, types: RangeType[])
   }
   const changed = RANGE_TYPES.some((type) => plan.counts[type] > 0);
   return { store: next, changed, info: { deletion: plan } };
+}
+
+function importTrips(store: Store, incoming: Trip[]): ApplyResult {
+  let added = 0;
+  let duplicates = 0;
+  let enriched = 0;
+  const trips = [...store.trips];
+  const usable = store.vehicle.usableKwh;
+  for (const raw of incoming) {
+    const trip = refreshTrip(raw, usable);
+    const index = trips.findIndex((item) => sameTrip(item, trip));
+    if (index >= 0) {
+      const next = fillTrip(trips[index], trip, usable);
+      if (JSON.stringify(next) !== JSON.stringify(trips[index])) {
+        trips[index] = next;
+        enriched++;
+      } else duplicates++;
+      continue;
+    }
+    trips.push(trip);
+    added++;
+    if (trips.length > 20000) throw new AppError(400, "Importazione oltre il limite di 20000 viaggi.");
+  }
+  const changed = added > 0 || enriched > 0;
+  return {
+    store: changed ? touch({ ...store, trips }) : store,
+    changed,
+    info: { added, duplicates, enriched },
+  };
 }
 
 function sameSession(a: WallboxSession, b: WallboxSession): boolean {

@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { recordsForDeletion } from "@/lib/api-view";
+import { buildTrip } from "@/lib/trips";
+import type { Trip } from "@/lib/types";
 import { buildCharge, chargeInputFromApi } from "@/lib/charges";
 import { monthKey } from "@/lib/entries";
 import { jsonError } from "@/lib/guard";
@@ -63,6 +65,7 @@ export async function POST(req: NextRequest) {
         list(b.manutenzioni).length ||
         list(b.promemoria).length ||
         list(b.bollette).length ||
+        list(b.viaggi).length ||
         list(storico).length,
     );
 
@@ -110,6 +113,17 @@ export async function POST(req: NextRequest) {
         const step = applyOp(store, { op: "import-bills", bills: list(b.bollette).map(asBill) });
         store = step.store;
         info.bollette = Number(step.info.added ?? 0);
+      }
+      if (list(b.viaggi).length) {
+        const built = list(b.viaggi)
+          .map((item) => buildTrip(item, store.vehicle.usableKwh))
+          .filter((item): item is Trip => item !== null);
+        const step = applyOp(store, { op: "import-trips", trips: built });
+        store = step.store;
+        info.viaggiNuovi = Number(step.info.added ?? 0);
+        info.viaggiArricchiti = Number(step.info.enriched ?? 0);
+        info.viaggiGiaPresenti = Number(step.info.duplicates ?? 0);
+        info.viaggiScartati = list(b.viaggi).length - built.length;
       }
       if (list(storico).length) {
         const step = applyOp(store, { op: "import-legacy", months: list(storico) });

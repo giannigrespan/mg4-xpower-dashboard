@@ -41,8 +41,12 @@ export function monthTemp(store: Store, month: string): { c: number | null; manu
 }
 
 export function neededRange(store: Store, today = romeToday()): { start: string; end: string } | null {
-  if (!store.charges.length) return null;
-  const start = store.charges.reduce((min, charge) => (charge.at.slice(0, 10) < min ? charge.at.slice(0, 10) : min), store.charges[0].at.slice(0, 10));
+  const dates = [
+    ...store.charges.map((charge) => charge.at.slice(0, 10)),
+    ...store.trips.map((trip) => trip.startedAt.slice(0, 10)),
+  ].filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date));
+  if (!dates.length) return null;
+  const start = dates.reduce((min, date) => (date < min ? date : min));
   if (start > today) return null;
   const have = new Set(store.dailyTemps.map((item) => item.date));
   let hole = false;

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { toCsv } from "@/lib/csv";
-import { billExportRows, chargeExportRows, drivvoChargeRows, expenseExportRows, maintenanceExportRows, reminderExportRows, wallboxExportRows } from "@/lib/export-data";
+import { billExportRows, chargeExportRows, drivvoChargeRows, expenseExportRows, maintenanceExportRows, reminderExportRows, tripExportRows, wallboxExportRows } from "@/lib/export-data";
 import { jsonError, requireUser } from "@/lib/guard";
 import { writeWorkbook } from "@/lib/read-workbook";
 import { locked, readStore } from "@/lib/store";
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
         spese: { name: "mg4-spese.csv", rows: expenseExportRows(store) },
         manutenzioni: { name: "mg4-manutenzioni.csv", rows: maintenanceExportRows(store) },
         promemoria: { name: "mg4-promemoria.csv", rows: reminderExportRows(store) },
+        viaggi: { name: "mg4-viaggi.csv", rows: tripExportRows(store) },
       };
       const chosen = tables[kind] ?? tables.ricariche;
       const table = chosen.rows;
@@ -44,6 +45,7 @@ export async function GET(req: NextRequest) {
       { name: "Spese", rows: expenseExportRows(store) },
       { name: "Manutenzioni", rows: maintenanceExportRows(store) },
       { name: "Promemoria", rows: reminderExportRows(store) },
+      { name: "Viaggi", rows: tripExportRows(store) },
     ]);
     return new NextResponse(new Uint8Array(buffer), {
       headers: {

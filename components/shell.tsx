@@ -8,6 +8,7 @@ import { StoreProvider, useStore } from "./store";
 const links = [
   { href: "/", label: "Home" },
   { href: "/ricariche", label: "Ricariche" },
+  { href: "/viaggi", label: "Viaggi" },
   { href: "/wallbox", label: "Wallbox" },
   { href: "/bollette", label: "Bollette" },
   { href: "/registro", label: "Registro" },
@@ -96,6 +97,15 @@ function Icon({ name }: { name: string }) {
     return (
       <svg {...common}>
         <path d="M13 2 4 14h7l-1 8 10-14h-7z" />
+      </svg>
+    );
+  }
+  if (name === "Viaggi") {
+    return (
+      <svg {...common}>
+        <path d="M4 16c2-4 4-4 6 0s4 4 6 0 4-4 4 0" />
+        <circle cx="6" cy="16" r="1.4" fill="currentColor" stroke="none" />
+        <circle cx="18" cy="16" r="1.4" fill="currentColor" stroke="none" />
       </svg>
     );
   }

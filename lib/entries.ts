@@ -139,6 +139,11 @@ export function vehiclePatch(input: unknown): Partial<Vehicle> {
     const n = typeof battery === "number" ? battery : parseNumber(String(battery));
     if (n !== null) patch.batteryKwh = n;
   }
+  const usable = b.usableKwh ?? b.capacitaUtile ?? b.capacita;
+  if (usable !== undefined && usable !== "") {
+    const n = typeof usable === "number" ? usable : parseNumber(String(usable));
+    if (n !== null) patch.usableKwh = n;
+  }
   const price = b.defaultPricePerKwh ?? b.prezzoDefault ?? b.prezzo;
   if (price !== undefined && price !== "") {
     const n = typeof price === "number" ? price : parseNumber(String(price));
