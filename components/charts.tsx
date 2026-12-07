@@ -126,6 +126,21 @@ export function ChargeCharts({ rows }: { rows: MonthlyRow[] }) {
   );
 }
 
+export function BucketChart({ title, labels, values }: { title: string; labels: string[]; values: Array<number | null> }) {
+  if (!labels.length || values.every((value) => value === null)) return null;
+  return (
+    <ChartCard title={title}>
+      <Bar
+        data={{
+          labels,
+          datasets: [{ label: "kWh/100 km", data: values.map((value) => value ?? 0), backgroundColor: "#58a6ff" }],
+        }}
+        options={baseOptions()}
+      />
+    </ChartCard>
+  );
+}
+
 function ChartCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="card chart-card">

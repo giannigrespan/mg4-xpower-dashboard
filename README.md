@@ -1,6 +1,6 @@
 # MG4 XPOWER
 
-App web installabile (PWA) per la MG4 XPOWER: registro delle ricariche, sessioni della wallbox Silla, bollette Octopus Go e la dashboard energia (km, kWh, km/kWh, €/km, kWh gratuiti, grafici, temperatura).
+App web installabile (PWA) per la MG4 XPOWER: registro delle ricariche, viaggi ABRP, sessioni della wallbox Silla, bollette Octopus Go e la dashboard energia (km, kWh, km/kWh, €/km, kWh gratuiti, grafici, temperatura).
 
 L'interfaccia è in italiano. Numeri, date e importi usano il formato it-IT. I dati non stanno nel codice: vivono in un archivio JSON su Vercel Blob e sono gli stessi da telefono e da computer.
 
@@ -17,6 +17,7 @@ La vecchia dashboard HTML è sostituita da questa app. Lo storico git conserva l
 - Sessioni wallbox, con il rapporto tra kWh registrati a casa e kWh erogati.
 - Bollette mensili, anche provvisorie.
 - Importazione dello storico Drivvo da XLSX (foglio **Rifornimento** o **Rifornimenti**) o CSV. Le righe non elettriche si saltano. Dallo stesso file entrano anche Spese, Manutenzioni, Promemoria e Veicoli.
+- Viaggi da A Better Routeplanner (export «Drive & charge history», foglio o CSV con Attività e Orario di inizio). Il consumo stimato è il calo di SoC per la capacità utile del veicolo (predefinita 61,7 kWh, modificabile in Dati). I tragitti inaffidabili restano in elenco ma non entrano nelle medie.
 - Esportazione XLSX e CSV con le colonne che il progetto [MG-Xpower](https://github.com/giannigrespan/MG-Xpower) riconosce già (`identifyAndParseCsv` in `src/driveSync.ts`).
 
 Un file di prova, tutto fittizio, è in `examples/drivvo-esempio-fittizio.csv`.
@@ -86,6 +87,15 @@ Il manifest e il service worker restano attivi. Senza rete si rivede l'ultima sc
 3. Il foglio ricariche può chiamarsi **Rifornimento** o **Rifornimenti**. Si leggono data e ora (anche in colonne separate), contachilometri, volume (kWh), prezzo (anche se l'intestazione dice «Prezzo / gal»), costo, distributore, tipo AC/DC, batteria iniziale e finale, durata, conducente, pagamento, motivo e note. «Casa» (o wallbox/silla) diventa ricarica di casa. Prezzo 0 = ricarica gratuita.
 4. Una ricarica già presente (stesso minuto, odometro e kWh) non si duplica. I campi ancora vuoti, per esempio tipo e batteria, si compilano. kWh, prezzo e odometro già salvati non cambiano.
 5. I fogli **Spese**, **Manutenzioni**, **Promemoria** e **Veicoli** dello stesso file si importano insieme. La riga TOTAL delle manutenzioni si ignora.
+6. Un export ABRP si riconosce dal nome del foglio o dalle colonne Attività, Orario di inizio e SoC. Si importano solo le righe Guida. Le righe Ricarica e i totali finali si saltano. Stesso minuto di partenza e stessa distanza non creano un secondo viaggio. Il luogo «lat, lon» più il nome della via diventa etichetta e coordinate.
+
+## Viaggi ABRP
+
+La pagina **Viaggi** elenca i tragitti per mese e mostra km, numero, velocità media, kWh/100 km dei soli tragitti affidabili, il consumo per fascia di lunghezza (&lt;10, 10–30, 30–60, &gt;60 km) e il consumo per fascia di 5 °C della temperatura media giornaliera di Treviso. In Home, per ogni mese con viaggi, lo stesso kWh/100 km sta accanto a quello calcolato dalle ricariche.
+
+Un tragitto è inaffidabile, e quindi escluso dalle medie di consumo, se manca il SoC (nell'export ABRP è 0 e 0), se il SoC non cala su almeno 5 km, se è sotto 3 km, o se il risultato esce da 8–40 kWh/100 km.
+
+La capacità utile si cambia nel veicolo, in Dati. Le stime già salvate si ricalcolano.
 6. Le bollette Octopus e le sessioni wallbox non sono in Drivvo. La vecchia dashboard HTML aveva solo i totali mensili (importo bolletta e numero di sessioni), non le singole sessioni: si caricano con `POST /api/v1/importa` nel campo `storicoDashboard`, senza mettere quei numeri nel repository.
 
 ## Esportare per MG-Xpower
@@ -138,7 +148,9 @@ curl https://mg4-xpower-dashboard.vercel.app/api/v1/export \
   -H "Authorization: Bearer $API_TOKEN"
 ```
 
-La risposta è un JSON con `ricariche` (tutte, con id e tutti i campi), `bollette`, `spese`, `manutenzioni`, `promemoria` e `storico` (i mesi della dashboard precedente). Non include wallbox né il veicolo.
+La risposta è un JSON con `ricariche` (tutte, con id e tutti i campi), `bollette`, `spese`, `manutenzioni`, `promemoria`, `viaggi` e `storico` (i mesi della dashboard precedente). Non include wallbox né il veicolo.
+
+`viaggi` ha, per ogni tragitto: `id`, `inizio`, `fine`, `durataMinuti`, `km`, `partenza`, `arrivo`, `latPartenza`, `lonPartenza`, `latArrivo`, `lonArrivo`, `socPartenza`, `socArrivo` (frazione 0–1, oppure null), `kwh`, `inaffidabile`, `motivo`, `veicolo`, `fonte` (`abrp`).
 
 Cancellare un intervallo di date, sempre con lo stesso token. Il campo è opzionale su `POST /api/v1/importa` e non tocca le altre chiavi se è assente. Prima si cancella, poi si importano gli altri campi dello stesso corpo: un record importato nella stessa richiesta resta anche se la data cade nell'intervallo.
 
@@ -150,10 +162,21 @@ curl -X POST https://mg4-xpower-dashboard.vercel.app/api/v1/importa \
 ```
 
 - `da` e `a` sono date `AAAA-MM-GG`, estremi inclusi, `da` non successiva ad `a`.
-- `tipi`, se omesso, vale tutti: `ricariche`, `bollette`, `spese`, `manutenzioni`, `promemoria`. Un elenco restringe la cancellazione. Wallbox, veicolo, temperature e storico mensile non si cancellano.
-- Ricariche, spese e manutenzioni si confrontano sulla data (i primi 10 caratteri). I promemoria senza data restano. Una bolletta si cancella se il suo mese `AAAA-MM` ha almeno un giorno dentro l'intervallo.
+- `tipi`, se omesso, vale tutti: `ricariche`, `bollette`, `spese`, `manutenzioni`, `promemoria`, `viaggi`. Un elenco restringe la cancellazione. Wallbox, veicolo, temperature e storico mensile non si cancellano.
+- Ricariche, spese, manutenzioni e viaggi si confrontano sulla data (i primi 10 caratteri; per un viaggio è l'inizio). I promemoria senza data restano. Una bolletta si cancella se il suo mese `AAAA-MM` ha almeno un giorno dentro l'intervallo.
 - `solo_anteprima` può stare dentro `elimina` oppure alla radice del JSON. Vale solo con `elimina`. Deve essere booleano. Con `true` non si cancella nulla e la risposta aggiunge `record`, l'elenco che verrebbe eliminato, con la stessa forma di `GET /api/v1/export`. Se il corpo non contiene altri dati da importare, l'archivio non viene riscritto.
-- La risposta, quando `elimina` è presente, ha `anteprima`, `eliminati` (conteggi per tipo, anche gli zeri) e `idEliminati` (gli id, negli stessi cinque tipi). Senza anteprima gli id sono quelli già tolti.
+- La risposta, quando `elimina` è presente, ha `anteprima`, `eliminati` (conteggi per tipo, anche gli zeri) e `idEliminati` (gli id, negli stessi sei tipi). Senza anteprima gli id sono quelli già tolti.
+
+Caricare i viaggi, senza cancellare quelli già presenti. Stesso `inizio` al minuto e stesso `km` (entro 0,05) non si duplica: si compilano solo etichette, coordinate o SoC ancora vuoti. `socPartenza` e `socArrivo` sono frazioni da 0 a 1; un valore sopra 1 e fino a 100 si legge come percentuale. 0 e 0 insieme significano SoC assente. `kwh` non va inviato: lo calcola la capacità utile del veicolo.
+
+```bash
+curl -X POST https://mg4-xpower-dashboard.vercel.app/api/v1/importa \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"viaggi":[{"inizio":"2025-11-02T08:15","fine":"2025-11-02T09:02","durataMinuti":47,"km":38,"partenza":"Via Esempio","arrivo":"Via Destinazione","latPartenza":45.67,"lonPartenza":12.24,"latArrivo":45.55,"lonArrivo":12.16,"socPartenza":0.78,"socArrivo":0.65,"veicolo":"MG MG4 XPOWER"}]}'
+```
+
+Per togliere solo i viaggi di un intervallo: `{"elimina":{"da":"2025-11-01","a":"2025-11-30","tipi":["viaggi"]}}`. Con `solo_anteprima: true` la risposta elenca in `record.viaggi` i tragitti che verrebbero cancellati.
 
 Per togliere luglio e agosto 2025 dopo aver controllato l'anteprima, ripeti la stessa chiamata senza `solo_anteprima`.
 

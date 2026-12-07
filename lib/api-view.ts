@@ -1,4 +1,4 @@
-import type { Bill, Charge, LegacyMonth, MoneyEntry, ServiceReminder, Store } from "./types";
+import type { Bill, Charge, LegacyMonth, MoneyEntry, ServiceReminder, Store, Trip } from "./types";
 import type { RangeDeletion } from "./ops";
 
 function chargeRecord(charge: Charge) {
@@ -81,6 +81,29 @@ function legacyRecord(item: LegacyMonth) {
   };
 }
 
+function tripRecord(trip: Trip) {
+  return {
+    id: trip.id,
+    inizio: trip.startedAt,
+    fine: trip.endedAt,
+    durataMinuti: trip.durationMin,
+    km: trip.km,
+    partenza: trip.fromLabel,
+    arrivo: trip.toLabel,
+    latPartenza: trip.fromLat,
+    lonPartenza: trip.fromLon,
+    latArrivo: trip.toLat,
+    lonArrivo: trip.toLon,
+    socPartenza: trip.socStart,
+    socArrivo: trip.socEnd,
+    kwh: trip.kwh,
+    inaffidabile: trip.unreliable,
+    motivo: trip.reason,
+    veicolo: trip.vehicle,
+    fonte: trip.source,
+  };
+}
+
 /** Corpo di GET /api/v1/export. Nessun limite sulle ricariche. */
 export function archiveRecords(store: Store) {
   return {
@@ -89,6 +112,7 @@ export function archiveRecords(store: Store) {
     spese: store.expenses.map(moneyRecord),
     manutenzioni: store.maintenance.map(moneyRecord),
     promemoria: store.serviceReminders.map(reminderRecord),
+    viaggi: store.trips.map(tripRecord),
     storico: store.legacyMonths.map(legacyRecord),
   };
 }
@@ -101,6 +125,7 @@ export function recordsForDeletion(store: Store, ids: RangeDeletion["ids"]) {
     spese: new Set(ids.spese),
     manutenzioni: new Set(ids.manutenzioni),
     promemoria: new Set(ids.promemoria),
+    viaggi: new Set(ids.viaggi),
   };
   return {
     ricariche: store.charges.filter((item) => want.ricariche.has(item.id)).map(chargeRecord),
@@ -108,5 +133,6 @@ export function recordsForDeletion(store: Store, ids: RangeDeletion["ids"]) {
     spese: store.expenses.filter((item) => want.spese.has(item.id)).map(moneyRecord),
     manutenzioni: store.maintenance.filter((item) => want.manutenzioni.has(item.id)).map(moneyRecord),
     promemoria: store.serviceReminders.filter((item) => want.promemoria.has(item.id)).map(reminderRecord),
+    viaggi: store.trips.filter((item) => want.viaggi.has(item.id)).map(tripRecord),
   };
 }

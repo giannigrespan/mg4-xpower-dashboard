@@ -73,6 +73,7 @@ export function sampleStore(): Store {
       name: "MG4 XPOWER",
       plate: "ES000MP",
       batteryKwh: 64,
+      usableKwh: 61.7,
       defaultPricePerKwh: 0.2,
       active: true,
       kind: "Auto",
@@ -134,6 +135,7 @@ export function sampleStore(): Store {
         notes: "Dato di esempio, non reale",
       },
     ],
+    trips: [],
     serviceReminders: [
       { id: "esempio-promemoria-1", vehicle: "MG4 XPOWER", kind: "Revisione esempio", dueOn: "2027-06-01", odometerKm: 35000 },
     ],

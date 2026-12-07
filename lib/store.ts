@@ -2,7 +2,8 @@ import { get, put } from "@vercel/blob";
 import { mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
 import { round } from "./format";
-import { AppError, type Charge, type DailyTemp, type LegacyMonth, type MoneyEntry, type ServiceReminder, type Store, type StorageMode, type WallboxSession, type Bill } from "./types";
+import { DEFAULT_USABLE_KWH, refreshTrip } from "./trips";
+import { AppError, type Charge, type DailyTemp, type LegacyMonth, type MoneyEntry, type ServiceReminder, type Store, type StorageMode, type Trip, type WallboxSession, type Bill } from "./types";
 
 const BLOB_PATH = "mg4/store.json";
 const LOCAL_FILE = path.join(process.cwd(), ".data", "store.json");
@@ -41,7 +42,7 @@ function blobAccess(): "public" | "private" {
 export function emptyStore(): Store {
   return {
     version: 1,
-    vehicle: { name: "MG4 XPOWER", plate: "", batteryKwh: 64, defaultPricePerKwh: 0.2, active: true, brand: "", model: "", year: null, vin: "", notes: "", kind: "" },
+    vehicle: { name: "MG4 XPOWER", plate: "", batteryKwh: 64, usableKwh: DEFAULT_USABLE_KWH, defaultPricePerKwh: 0.2, active: true, brand: "", model: "", year: null, vin: "", notes: "", kind: "" },
     charges: [],
     wallbox: [],
     bills: [],
@@ -52,6 +53,7 @@ export function emptyStore(): Store {
     expenses: [],
     maintenance: [],
     serviceReminders: [],
+    trips: [],
     reminder: { enabled: false, everyDays: null, everyKm: null },
     updatedAt: new Date(0).toISOString(),
   };
@@ -68,6 +70,7 @@ export function normalizeStore(raw: unknown): Store {
       name: text(vehicle.name, base.vehicle.name).slice(0, 80) || base.vehicle.name,
       plate: text(vehicle.plate, "").slice(0, 20),
       batteryKwh: clamp(num(vehicle.batteryKwh, 64), 1, 200),
+      usableKwh: clamp(num(vehicle.usableKwh, DEFAULT_USABLE_KWH), 10, 150),
       defaultPricePerKwh: clamp(num(vehicle.defaultPricePerKwh, 0.2), 0, 5),
       active: vehicle.active !== false,
       kind: text(vehicle.kind, "").slice(0, 40),
@@ -95,6 +98,9 @@ export function normalizeStore(raw: unknown): Store {
     expenses: Array.isArray(o.expenses) ? o.expenses.map(asMoney).filter((item): item is MoneyEntry => item !== null) : [],
     maintenance: Array.isArray(o.maintenance) ? o.maintenance.map(asMoney).filter((item): item is MoneyEntry => item !== null) : [],
     serviceReminders: Array.isArray(o.serviceReminders) ? o.serviceReminders.map(asService).filter((item): item is ServiceReminder => item !== null) : [],
+    trips: Array.isArray(o.trips)
+      ? o.trips.map((item) => asTrip(item, clamp(num(vehicle.usableKwh, DEFAULT_USABLE_KWH), 10, 150))).filter((item): item is Trip => item !== null)
+      : [],
     reminder: {
       enabled: Boolean(o.reminder?.enabled),
       everyDays: o.reminder?.everyDays == null ? null : clamp(Number(o.reminder.everyDays), 1, 90),
@@ -226,6 +232,50 @@ function asMoney(value: MoneyEntry): MoneyEntry | null {
     reason: value.reason ?? "",
     notes: value.notes ?? "",
   };
+}
+
+function asTrip(value: Trip, usable: number): Trip | null {
+  if (!value?.id || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value.startedAt ?? "") || !Number.isFinite(Number(value.km))) return null;
+  const soc = (n: unknown): number | null => {
+    if (n === null || n === undefined || n === "") return null;
+    const x = Number(n);
+    if (!Number.isFinite(x) || x < 0 || x > 1) return null;
+    return x;
+  };
+  const coord = (n: unknown): number | null => {
+    if (n === null || n === undefined || n === "") return null;
+    const x = Number(n);
+    return Number.isFinite(x) ? x : null;
+  };
+  let socStart = soc(value.socStart);
+  let socEnd = soc(value.socEnd);
+  if (socStart === 0 && socEnd === 0) {
+    socStart = null;
+    socEnd = null;
+  }
+  return refreshTrip(
+    {
+      id: value.id,
+      startedAt: value.startedAt.slice(0, 16),
+      endedAt: /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value.endedAt ?? "") ? value.endedAt.slice(0, 16) : "",
+      durationMin: Number.isFinite(Number(value.durationMin)) ? Math.max(0, Math.round(Number(value.durationMin))) : 0,
+      km: round(Number(value.km), 1),
+      fromLabel: (value.fromLabel ?? "").slice(0, 160),
+      toLabel: (value.toLabel ?? "").slice(0, 160),
+      fromLat: coord(value.fromLat),
+      fromLon: coord(value.fromLon),
+      toLat: coord(value.toLat),
+      toLon: coord(value.toLon),
+      socStart,
+      socEnd,
+      kwh: null,
+      unreliable: true,
+      reason: "",
+      source: "abrp",
+      vehicle: (value.vehicle ?? "").slice(0, 80),
+    },
+    usable,
+  );
 }
 
 function asService(value: ServiceReminder): ServiceReminder | null {

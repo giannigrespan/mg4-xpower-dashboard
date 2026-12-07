@@ -161,3 +161,36 @@ export function reminderExportRows(store: Store): (string | number)[][] {
     ]);
   return [["Nome veicolo", "Tipo", "Data", "Contachilometri (km)"], ...rows];
 }
+
+export function tripExportRows(store: Store): (string | number)[][] {
+  const rows = [...store.trips]
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+    .map((trip) => [
+      trip.startedAt.replace("T", " "),
+      trip.endedAt ? trip.endedAt.replace("T", " ") : "",
+      trip.durationMin,
+      trip.km,
+      trip.fromLabel,
+      trip.toLabel,
+      trip.socStart ?? "",
+      trip.socEnd ?? "",
+      trip.kwh ?? "",
+      trip.unreliable ? "sì" : "",
+      trip.reason,
+      trip.vehicle,
+    ]);
+  return [[
+    "Inizio",
+    "Fine",
+    "Durata min",
+    "Distanza km",
+    "Partenza",
+    "Arrivo",
+    "SoC partenza",
+    "SoC arrivo",
+    "kWh stimati",
+    "Inaffidabile",
+    "Motivo",
+    "Veicolo",
+  ], ...rows];
+}

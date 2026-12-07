@@ -155,9 +155,9 @@ describe("cancellazione per intervallo", () => {
 
     const parsed = parseDeleteRange({ da: "2025-07-01", a: "2025-08-31", solo_anteprima: true });
     expect(parsed.preview).toBe(true);
-    expect(parsed.types).toEqual(["ricariche", "bollette", "spese", "manutenzioni", "promemoria"]);
+    expect(parsed.types).toEqual(["ricariche", "bollette", "spese", "manutenzioni", "promemoria", "viaggi"]);
     const plan = collectRangeIds(store, parsed.from, parsed.to, parsed.types);
-    expect(plan.counts).toEqual({ ricariche: 2, bollette: 2, spese: 1, manutenzioni: 0, promemoria: 1 });
+    expect(plan.counts).toEqual({ ricariche: 2, bollette: 2, spese: 1, manutenzioni: 0, promemoria: 1, viaggi: 0 });
     expect(collectRangeIds(store, "2025-07-10", "2025-07-12", ["bollette"]).ids.bollette).toEqual(["2025-07"]);
 
     const deleted = applyOp(store, { op: "delete-range", from: parsed.from, to: parsed.to, types: parsed.types });

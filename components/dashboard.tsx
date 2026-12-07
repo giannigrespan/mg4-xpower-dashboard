@@ -1,8 +1,10 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { formatEuro, formatKm, formatNum } from "@/lib/format";
+import { formatEuro, formatKm, formatMonth, formatNum } from "@/lib/format";
 import { dashboardTotals, monthlyRows } from "@/lib/stats";
+import { tripStats } from "@/lib/trips";
+import type { Store } from "@/lib/types";
 import { LegacyTable } from "./legacy";
 import { ReminderBanner } from "./reminder";
 import { useStore } from "./store";
@@ -52,6 +54,7 @@ export function Dashboard() {
         Casa {formatNum(stats.homeKwh, 1)} kWh · Pubblica {formatNum(stats.publicKwh, 1)} kWh. I km di una ricarica sono quelli dall'odometro precedente. Il costo è quello inserito, la bolletta Octopus resta a parte.
       </p>
       <DashboardCharts rows={rows} />
+      <TripComparison store={store} />
       <section>
         <h2>Storico mensile</h2>
         <div className="month-list">
@@ -94,6 +97,29 @@ export function Dashboard() {
       <LegacyTable months={store.legacyMonths} />
       <p className="hint">{WEATHER_CREDIT} Una correzione nel campo °C sostituisce la media del mese. Se lo svuoti, torna il valore di Treviso.</p>
     </div>
+  );
+}
+
+function TripComparison({ store }: { store: Store }) {
+  if (!store.trips.length) return null;
+  const charges = new Map(monthlyRows(store).map((row) => [row.month, row.kwh100]));
+  const months = [...new Set(store.trips.map((trip) => trip.startedAt.slice(0, 7)))].sort();
+  return (
+    <section className="card stack">
+      <h2>Viaggi e ricariche</h2>
+      <p className="muted">kWh/100 km stimati dai tragitti ABRP affidabili, accanto al consumo calcolato dalle ricariche nello stesso mese.</p>
+      <ul>
+        {months.map((month) => {
+          const abrp = tripStats(store.trips.filter((trip) => trip.startedAt.startsWith(month))).kwh100;
+          const fromCharges = charges.get(month) ?? null;
+          return (
+            <li key={month}>
+              {formatMonth(month)}: ABRP {abrp === null ? "—" : formatNum(abrp, 1)}, ricariche {fromCharges === null ? "—" : formatNum(fromCharges, 1)}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

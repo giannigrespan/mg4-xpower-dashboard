@@ -23,13 +23,13 @@ export async function POST(req: NextRequest) {
     const buffer = Buffer.from(await file.arrayBuffer());
     const sheets = await sheetsFromFile(file.name, buffer);
     const current = await locked(() => readStore());
-    const parsed = importSheets(sheets, current.vehicle.defaultPricePerKwh);
-    const hasRows = parsed.charges.length || parsed.sessions.length || parsed.bills.length || parsed.expenses.length || parsed.maintenance.length || parsed.serviceReminders.length || parsed.vehicle;
+    const parsed = importSheets(sheets, current.vehicle.defaultPricePerKwh, current.vehicle.usableKwh);
+    const hasRows = parsed.charges.length || parsed.sessions.length || parsed.bills.length || parsed.expenses.length || parsed.maintenance.length || parsed.serviceReminders.length || parsed.trips.length || parsed.vehicle;
     if (!hasRows) {
       throw new AppError(
         400,
         parsed.errors[0] ??
-          "Nessun foglio riconosciuto. Per le ricariche Drivvo il foglio può chiamarsi Rifornimento o Rifornimenti. Spese, Manutenzioni, Promemoria e Veicoli si importano con quei nomi.",
+          "Nessun foglio riconosciuto. Per le ricariche Drivvo il foglio può chiamarsi Rifornimento o Rifornimenti. I viaggi ABRP si riconoscono dal foglio o dalle colonne Attività e Orario di inizio. Spese, Manutenzioni, Promemoria e Veicoli si importano con quei nomi.",
       );
     }
     const result = await locked(async () => {
@@ -73,7 +73,14 @@ export async function POST(req: NextRequest) {
         store = step.store;
         info.remindersAdded = Number(step.info.added ?? 0);
       }
-      if (store.charges.length) {
+      if (parsed.trips.length) {
+        const step = applyOp(store, { op: "import-trips", trips: parsed.trips });
+        store = step.store;
+        info.tripsAdded = Number(step.info.added ?? 0);
+        info.tripsDuplicate = Number(step.info.duplicates ?? 0);
+        info.tripsEnriched = Number(step.info.enriched ?? 0);
+      }
+      if (store.charges.length || store.trips.length) {
         const temps = await ensureTemperatures(store);
         store = temps.store;
         if (temps.error) info.temperatureError = 1;
