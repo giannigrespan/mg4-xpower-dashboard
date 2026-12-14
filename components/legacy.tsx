@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { formatEuro, formatKm, formatMonth, formatNum } from "@/lib/format";
 import type { LegacyMonth } from "@/lib/types";
 
@@ -32,6 +33,7 @@ export function LegacyTable({ months }: { months: LegacyMonth[] }) {
               <Fact label="T media °C" value={row.tempC == null ? "—" : formatNum(row.tempC, 1)} />
             </dl>
             {row.provisional ? <p className="hint">Costo ricariche provvisorio, bolletta non ancora inserita.</p> : null}
+            <Link className="btn btn-ghost btn-block month-open" href={`/mese/${row.month}`}>Apri il mese</Link>
           </article>
         ))}
       </div>
