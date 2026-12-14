@@ -126,6 +126,62 @@ export function ChargeCharts({ rows }: { rows: MonthlyRow[] }) {
   );
 }
 
+export function DailyConsumptionChart({
+  labels,
+  consumption,
+  temps,
+}: {
+  labels: string[];
+  consumption: Array<number | null>;
+  temps: Array<number | null>;
+}) {
+  if (!labels.length || consumption.every((value) => value === null) || temps.every((value) => value === null)) return null;
+  return (
+    <ChartCard title="Consumo e temperatura del giorno">
+      <Line
+        data={{
+          labels,
+          datasets: [
+            {
+              label: "kWh/100 km",
+              data: consumption,
+              borderColor: "#d29922",
+              backgroundColor: "#d2992233",
+              yAxisID: "y",
+              tension: 0.25,
+              spanGaps: true,
+              pointRadius: 3,
+              pointBackgroundColor: "#d29922",
+            },
+            {
+              label: "Temperatura °C",
+              data: temps,
+              borderColor: "#58a6ff",
+              backgroundColor: "#58a6ff33",
+              yAxisID: "y1",
+              tension: 0.25,
+              spanGaps: true,
+              pointRadius: 3,
+              pointBackgroundColor: "#58a6ff",
+            },
+          ],
+        }}
+        options={{
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: "index", intersect: false },
+          plugins: { legend: { labels: { color: tick } } },
+          scales: {
+            x: axis(),
+            y: { ...axis(), position: "left" },
+            y1: { ...axis(), position: "right", grid: { drawOnChartArea: false } },
+          },
+        }}
+      />
+    </ChartCard>
+  );
+}
+
 export function BucketChart({ title, labels, values }: { title: string; labels: string[]; values: Array<number | null> }) {
   if (!labels.length || values.every((value) => value === null)) return null;
   return (

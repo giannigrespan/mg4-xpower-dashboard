@@ -1,6 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { formatEuro, formatKm, formatMonth, formatNum } from "@/lib/format";
 import { dashboardTotals, monthlyRows } from "@/lib/stats";
 import { tripStats } from "@/lib/trips";
@@ -8,6 +9,7 @@ import type { Store } from "@/lib/types";
 import { LegacyTable } from "./legacy";
 import { ReminderBanner } from "./reminder";
 import { useStore } from "./store";
+import { TempField } from "./temp-field";
 import { WEATHER_CREDIT } from "@/lib/weather";
 
 const DashboardCharts = dynamic(() => import("./charts").then((mod) => mod.DashboardCharts), { ssr: false });
@@ -74,7 +76,9 @@ export function Dashboard() {
             <tbody>
               {rows.map((row) => (
                 <tr key={row.month}>
-                  <td>{row.label}</td>
+                  <td>
+                    <Link href={`/mese/${row.month}`} aria-label={`Apri ${row.label}`}>{row.label}</Link>
+                  </td>
                   <td>{formatKm(row.km)}</td>
                   <td>{formatNum(row.kwh, 1)}</td>
                   <td>{row.kwh100 === null ? "—" : formatNum(row.kwh100, 1)}</td>
@@ -114,7 +118,8 @@ function TripComparison({ store }: { store: Store }) {
           const fromCharges = charges.get(month) ?? null;
           return (
             <li key={month}>
-              {formatMonth(month)}: ABRP {abrp === null ? "—" : formatNum(abrp, 1)}, ricariche {fromCharges === null ? "—" : formatNum(fromCharges, 1)}
+              <Link href={`/mese/${month}`}>{formatMonth(month)}</Link>
+              {": "}ABRP {abrp === null ? "—" : formatNum(abrp, 1)}, ricariche {fromCharges === null ? "—" : formatNum(fromCharges, 1)}
             </li>
           );
         })}
@@ -149,9 +154,15 @@ function MonthCard({
         {row.legacySessions != null ? <Fact label="Sessioni precedenti" value={String(row.legacySessions)} /> : null}
         <Fact label="Wallbox kWh" value={formatNum(row.wallboxKwh, 1)} />
       </dl>
+      {!row.km && !row.kwh && !row.cost && row.billEur === null && row.legacySessions != null ? (
+        <p className="hint">I totali di questo mese sono nella dashboard precedente. Aprilo per vederli.</p>
+      ) : null}
       <div style={{ marginTop: 10 }}>
         <TempField value={row.temp} manual={row.tempManual} onSave={onTemp} />
       </div>
+      <Link className="btn btn-ghost btn-block month-open" href={`/mese/${row.month}`}>
+        Apri il mese
+      </Link>
     </article>
   );
 }
@@ -165,26 +176,3 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TempField({ value, manual, onSave }: { value: number | null; manual: boolean; onSave: (temp: number | null) => Promise<unknown> }) {
-  return (
-    <label className="field">
-      <span className="label">{manual ? "Correzione °C" : "T media °C Treviso"}</span>
-      <input
-        className="input"
-        key={value ?? "vuoto"}
-        type="number"
-        step="0.1"
-        inputMode="decimal"
-        defaultValue={value ?? ""}
-        aria-label="Temperatura media del mese"
-        onBlur={(event) => {
-          const raw = event.target.value.trim().replace(",", ".");
-          const next = raw === "" ? null : Number(raw);
-          if (next === value || (next === null && value === null)) return;
-          if (next !== null && !Number.isFinite(next)) return;
-          void onSave(next).catch((err: Error) => alert(err.message));
-        }}
-      />
-    </label>
-  );
-}

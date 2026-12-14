@@ -60,7 +60,7 @@ function Frame({ children }: { children: React.ReactNode }) {
       </header>
       <nav className="tabbar" aria-label="Sezioni">
         {links.map((link) => {
-          const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
+          const active = link.href === "/" ? pathname === "/" || pathname.startsWith("/mese/") : pathname.startsWith(link.href);
           return (
             <Link key={link.href} href={link.href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
               <Icon name={link.label} />

@@ -66,6 +66,36 @@ export type MonthlyRow = PeriodStats & {
   legacySessions: number | null;
 };
 
+export function buildMonthRow(store: Store, month: string, enriched?: EnrichedCharge[]): MonthlyRow {
+  const chargesAll = enriched ?? withDistances(store.charges);
+  const charges = chargesAll.filter((c) => c.at.startsWith(month));
+  const stats = periodStats(charges);
+  const sessions = store.wallbox.filter((w) => w.startedAt.startsWith(month));
+  const wallboxKwh = round(sessions.reduce((sum, w) => sum + w.kwh, 0), 1);
+  const bill = store.bills.find((b) => b.month === month) ?? null;
+  const temp = monthTemp(store, month);
+  const legacy = store.legacyMonths.find((item) => item.month === month);
+  let source = "Registro";
+  if (sessions.length && charges.length) source = "Wallbox + registro";
+  else if (sessions.length) source = "Wallbox";
+  return {
+    month,
+    label: formatMonth(month),
+    shortLabel: formatMonthShort(month),
+    ...stats,
+    wallboxKwh,
+    wallboxSessions: sessions.length,
+    billEur: bill ? bill.totalEur : null,
+    billKwh: bill ? bill.totalKwh : null,
+    provisional: Boolean(bill?.provisional),
+    source,
+    sessions: sessions.length || charges.length,
+    temp: temp.c,
+    tempManual: temp.manual,
+    legacySessions: legacy ? legacy.sessions : null,
+  };
+}
+
 export function monthlyRows(store: Store): MonthlyRow[] {
   const enriched = withDistances(store.charges);
   const months = new Set<string>();
@@ -78,34 +108,7 @@ export function monthlyRows(store: Store): MonthlyRow[] {
   return [...months]
     .filter((month) => /^\d{4}-\d{2}$/.test(month))
     .sort()
-    .map((month) => {
-      const charges = enriched.filter((c) => c.at.startsWith(month));
-      const stats = periodStats(charges);
-      const sessions = store.wallbox.filter((w) => w.startedAt.startsWith(month));
-      const wallboxKwh = round(sessions.reduce((sum, w) => sum + w.kwh, 0), 1);
-      const bill = store.bills.find((b) => b.month === month) ?? null;
-      const temp = monthTemp(store, month);
-      const legacy = store.legacyMonths.find((item) => item.month === month);
-      let source = "Registro";
-      if (sessions.length && charges.length) source = "Wallbox + registro";
-      else if (sessions.length) source = "Wallbox";
-      return {
-        month,
-        label: formatMonth(month),
-        shortLabel: formatMonthShort(month),
-        ...stats,
-        wallboxKwh,
-        wallboxSessions: sessions.length,
-        billEur: bill ? bill.totalEur : null,
-        billKwh: bill ? bill.totalKwh : null,
-        provisional: Boolean(bill?.provisional),
-        source,
-        sessions: sessions.length || charges.length,
-        temp: temp.c,
-        tempManual: temp.manual,
-        legacySessions: legacy ? legacy.sessions : null,
-      };
-    });
+    .map((month) => buildMonthRow(store, month, enriched));
 }
 
 export function dashboardTotals(store: Store) {
